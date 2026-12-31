@@ -7,6 +7,7 @@ A security-first, Windows x64 Scoop bucket owned by `shaoyuer`. It tracks **offi
 ```powershell
 scoop bucket add crypto https://github.com/shaoyuer/scoop-crypto
 scoop install crypto/gpg
+scoop install crypto/openssh
 ```
 
 This repository uses Git SHA-256 object format: use a Git build that supports cloning SHA-256 repositories. Actions initialize the corresponding object format and verify the exact workflow commit.
@@ -16,12 +17,12 @@ Other packages become available only after the corresponding Actions workflow su
 | Package | Channel | Source and verification |
 |---|---|---|
 | `gpg` | Stable | GnuPG FTP release directory, pinned OpenPGP release key, SHA-256 |
-| `openssh` | Stable | Microsoft Win32-OpenSSH official Windows x64 ZIP, API SHA-256 and Authenticode |
-| `openssh-preview` | Preview | Same checks; upstream labels Preview/Beta explicitly, regardless of GitHub prerelease flag |
+| `openssh` | Preview (same channel and package name as Scoop Main) | Microsoft Win32-OpenSSH official Windows x64 ZIP, API SHA-256 and Authenticode; upstream labels Preview/Beta explicitly, regardless of GitHub prerelease flag |
+| `openssh-stable` | Stable | Same checks, stable-only upstream releases |
 | `rnp` | Stable | Signed source archive, classical and PQ detached signatures, upstream SHA-256, Windows x64 build |
 | `rnp-pqc` | Preview | Same checks, explicit PQC feature enablement and PQC CLI smoke tests |
 
-Microsoft may have no recent stable tagged release with a SHA-256 asset digest. The stable OpenSSH package will remain unavailable until the required conditions are met. Preview and stable are never substituted for each other. OpenSSH does not install or enable sshd or ssh-agent services. RNP is not a drop-in replacement for all GnuPG CLI operations.
+Microsoft may have no recent stable tagged release with a SHA-256 asset digest. The `openssh-stable` package will remain unavailable until the required conditions are met. Preview and stable are never substituted for each other. The former `openssh-preview` manifest was renamed to `openssh` to match Scoop Main's existing package name and preserve `apps/openssh/current` during a source migration. Do not install the former preview name alongside the renamed package, because their shims can conflict. OpenSSH does not install or enable sshd or ssh-agent services. RNP is not a drop-in replacement for all GnuPG CLI operations.
 
 Before migrating an existing installation, inspect `scoop list`, back up the actual GnuPG home and verify `gpgconf --list-dirs homedir`. The GnuPG manifest preserves Scoop's existing package name and `home` persistence; it does not silently copy old AppData keys or revoke anything. Use `scoop install crypto/<package>` for clean installations.
 

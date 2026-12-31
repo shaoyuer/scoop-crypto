@@ -22,11 +22,11 @@ jobs:
             package: gpg
             channel: stable
             os: ubuntu-24.04
-          - id: openssh
+          - id: openssh-stable
             package: ssh
             channel: stable
             os: windows-2022
-          - id: openssh-preview
+          - id: openssh
             package: ssh
             channel: preview
             os: windows-2022

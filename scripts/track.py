@@ -18,6 +18,9 @@ POLICY = json.loads((ROOT / "trust/policy.json").read_text())
 GPG_BASE = "https://www.gnupg.org/ftp/gcrypt/binary/"
 RNP_REPO = "rnpgp/rnp"
 SSH_REPO = "PowerShell/Win32-OpenSSH"
+# Match Scoop Main's package name for the Microsoft preview channel.
+# A stable release must never automatically replace the preview package.
+SSH_PACKAGE_NAMES = {"preview": "openssh", "stable": "openssh-stable"}
 MAX_DOWNLOAD = 512 * 1024**2
 SHA256 = re.compile(r"[a-f0-9]{64}")
 VERSION = re.compile(r"\d+(?:\.\d+){1,3}(?:p\d+)?(?:-(?:rc|beta|alpha|preview)(?:[.\-]?\d+)?)?", re.I)
@@ -220,7 +223,7 @@ def track_ssh(out,channel):
     if selected is None:
         print("No matching stable upstream release; no manifest published")
         return
-    r,v=selected; name="openssh-preview" if channel=="preview" else "openssh"
+    r,v=selected; name=SSH_PACKAGE_NAMES[channel]
     archive="OpenSSH-Win64.zip"
     meta=fetch_asset(r,archive,out/archive)
     # Validate structure prior to PowerShell ZIP extraction. Reject traversal,

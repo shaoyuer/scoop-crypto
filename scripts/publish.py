@@ -10,7 +10,7 @@ import tempfile
 import track
 
 ROOT=track.ROOT
-NAMES={"gpg","openssh","openssh-preview","rnp","rnp-pqc"}
+NAMES={"gpg","rnp","rnp-pqc"} | set(track.SSH_PACKAGE_NAMES.values())
 def load(path):
     return json.loads(pathlib.Path(path).read_text(encoding="utf-8-sig"))
 
@@ -32,8 +32,17 @@ def validate(name,manifest,evidence):
         assert track.SHA256.fullmatch(arch["hash"])
         assert arch["hash"]==evidence["sha256"]
         assert arch["url"]==evidence["url"]
-        if name.startswith("openssh"):
-            assert arch["url"].startswith("https://github.com/PowerShell/Win32-OpenSSH/releases/download/")
+        if name in track.SSH_PACKAGE_NAMES.values():
+            # Bind the package name to its explicit upstream channel. A stale
+            # pre-migration candidate must not publish a stable build under
+            # the newly renamed preview package.
+            channel = next(c for c, package in track.SSH_PACKAGE_NAMES.items() if package == name)
+            selection = track.select_ssh([{"tag_name":evidence["tag"],"prerelease":False}],channel)
+            if selection is None or selection[1] != manifest["version"]:
+                raise ValueError("OpenSSH candidate channel or tag/version mismatch")
+            expected_url = f"https://github.com/{track.SSH_REPO}/releases/download/{evidence['tag']}/OpenSSH-Win64.zip"
+            if arch["url"] != expected_url:
+                raise ValueError("OpenSSH candidate asset URL does not match the upstream tag")
             assert evidence["verification"]["api_digest"]=="matched"
             assert evidence["verification"]["authenticode"]
             assert all(f["status"]=="Valid" for f in evidence["verification"]["authenticode"])

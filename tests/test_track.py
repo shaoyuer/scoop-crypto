@@ -23,6 +23,42 @@ class TrackingTests(unittest.TestCase):
         r={"tag_name":"10.4.0.0p1-Preview","prerelease":False}
         self.assertIsNone(track.select_ssh([r],"stable"))
         self.assertEqual(track.select_ssh([r],"preview")[1],"10.4.0.0p1-preview")
+        stable={"tag_name":"10.4.0.0p1","prerelease":False}
+        self.assertIsNone(track.select_ssh([stable],"preview"))
+        self.assertEqual(track.select_ssh([stable],"stable")[1],"10.4.0.0p1")
+        self.assertEqual(track.SSH_PACKAGE_NAMES,{"preview":"openssh","stable":"openssh-stable"})
+    def test_ssh_renamed_manifest_preserves_verified_metadata(self):
+        m=publish.load(track.ROOT/"bucket/openssh.json")
+        e=publish.load(track.ROOT/"provenance/openssh.json")
+        publish.validate("openssh",m,e)
+        self.assertNotIn("openssh-preview",publish.NAMES)
+        self.assertFalse((track.ROOT/"bucket/openssh-preview.json").exists())
+        self.assertFalse((track.ROOT/"provenance/openssh-preview.json").exists())
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertFalse(track.candidate(pathlib.Path(temp),"openssh",m,e))
+    def test_ssh_candidate_channel_binding(self):
+        m=publish.load(track.ROOT/"bucket/openssh.json")
+        e=publish.load(track.ROOT/"provenance/openssh.json")
+        # Both the retired name and a preview mislabeled stable must fail.
+        for name in ("openssh-preview","openssh-stable"):
+            with self.assertRaises(ValueError):
+                publish.validate(name,m,{**e,"package":name})
+        # A pending stable candidate produced before the rename must not
+        # populate the new preview package under its former stable name.
+        tag="10.4.0.0p1"
+        url=f"https://github.com/{track.SSH_REPO}/releases/download/{tag}/OpenSSH-Win64.zip"
+        old_stable={**m,"version":tag,"architecture":{"64bit":{**m["architecture"]["64bit"],"url":url}}}
+        old_e={**e,"version":tag,"tag":tag,"url":url}
+        with self.assertRaises(ValueError):
+            publish.validate("openssh",old_stable,old_e)
+    def test_ssh_candidate_asset_tag_binding(self):
+        m=publish.load(track.ROOT/"bucket/openssh.json")
+        e=publish.load(track.ROOT/"provenance/openssh.json")
+        bad_url=e["url"].replace(e["tag"],"1.2.3.4p1-Preview")
+        m["architecture"]["64bit"]["url"]=bad_url
+        e["url"]=bad_url
+        with self.assertRaises(ValueError):
+            publish.validate("openssh",m,e)
     def test_rnp_release_flags(self):
         releases=[{"tag_name":"v0.19.0-rc.2","prerelease":True},{"tag_name":"v0.18.1","prerelease":False}]
         self.assertEqual(track.select_rnp(releases,"stable")["tag_name"],"v0.18.1")
