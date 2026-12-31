@@ -127,22 +127,23 @@ foreach ($p in $portable) {
     $old.Remove('pre_install')
     $old.Remove('persist')
     $old.bin = @('rnp.exe','rnpkeys.exe')
+    $old.notes = 'Uses upstream default home (legacy fixture)'
     Write-Fixture $p $old
 }
 Commit-Fixture 'Legacy layout'
 Invoke-Checked git @('clone','--no-hardlinks',$fixture,(Join-Path $env:SCOOP 'buckets/lifecycle'))
 $before = Snapshot $posixHome
-foreach ($p in $portable) { Invoke-Scoop @('install',"lifecycle/$p") }
+foreach ($p in $portable) { Invoke-Scoop @('install','--no-update-scoop',"lifecycle/$p") }
 Assert-Equal (Snapshot $posixHome) $before 'legacy install leaves existing .rnp intact'
 foreach ($p in $packages) { Write-Fixture $p $manifests[$p] }
 Commit-Fixture 'Current isolated layout'
 Pull-Fixture
 foreach ($p in $portable) { Invoke-Scoop @('update','--force',$p) }
 Test-Aliases $portable
-foreach ($p in @('rnp-np','rnp-posix')) { Invoke-Scoop @('install',"lifecycle/$p") }
+foreach ($p in @('rnp-np','rnp-posix')) { Invoke-Scoop @('install','--no-update-scoop',"lifecycle/$p") }
 Test-Aliases $packages
 Assert-Equal (Snapshot $posixHome) $before 'all four installs leave .rnp intact'
-Assert-Equal (Snapshot $homes['rnp-np']) '<missing>' 'NP install alone does not create keyring'
+Assert-Equal (Snapshot $homes['rnp-np']) '' 'NP install creates only an empty home'
 foreach ($p in @('rnp','rnp-pqc','rnp-np')) { New-TestKey $p }
 Assert-Equal (Snapshot $posixHome) $before 'other key generation leaves .rnp intact'
 New-TestKey 'rnp-posix'
@@ -188,7 +189,7 @@ foreach ($p in $packages) {
     Test-Aliases $other
     Test-Keys $other
     Assert-Homes $snapshots
-    Invoke-Scoop @('install',"lifecycle/$p")
+    Invoke-Scoop @('install','--no-update-scoop',"lifecycle/$p")
     Test-Aliases $packages
     Test-Keys $packages -RoundTrip
     Assert-Homes $snapshots

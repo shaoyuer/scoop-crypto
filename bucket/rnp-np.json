@@ -14,6 +14,8 @@
     "$rnpLocal = $env:LOCALAPPDATA",
     "if ([string]::IsNullOrWhiteSpace($rnpLocal) -or ![IO.Path]::IsPathRooted($rnpLocal)) { throw 'LOCALAPPDATA must be an absolute directory.' }",
     "$rnpHome = Join-Path $rnpLocal 'RNP'",
+    "if (!(Test-Path -LiteralPath $rnpHome)) { New-Item -ItemType Directory -Path $rnpHome -ErrorAction Stop | Out-Null }",
+    "if (!(Test-Path -LiteralPath $rnpHome -PathType Container)) { throw 'RNP home must be a directory.' }",
     "$rnpShim = get_shim_path",
     "if (!(Test-Path -LiteralPath $rnpShim -PathType Leaf)) { throw 'Scoop native shim is unavailable.' }",
     "foreach ($rnpTool in @('rnp','rnpkeys')) {",

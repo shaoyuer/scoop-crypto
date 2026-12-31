@@ -7,11 +7,13 @@ PORTABLE_INIT = "New-Item -ItemType Directory -Path (Join-Path $dir 'home') -For
 
 # Use the installed Scoop native shim, not cmd.exe/PowerShell as a data
 # transport. The second shim binds the Windows profile path at installation.
-# No home is created or read here, and no environment variables are modified.
+# Only create an empty home when missing; never read or migrate its keys.
 NP_INIT = [
     "$rnpLocal = $env:LOCALAPPDATA",
     "if ([string]::IsNullOrWhiteSpace($rnpLocal) -or ![IO.Path]::IsPathRooted($rnpLocal)) { throw 'LOCALAPPDATA must be an absolute directory.' }",
     "$rnpHome = Join-Path $rnpLocal 'RNP'",
+    "if (!(Test-Path -LiteralPath $rnpHome)) { New-Item -ItemType Directory -Path $rnpHome -ErrorAction Stop | Out-Null }",
+    "if (!(Test-Path -LiteralPath $rnpHome -PathType Container)) { throw 'RNP home must be a directory.' }",
     "$rnpShim = get_shim_path",
     "if (!(Test-Path -LiteralPath $rnpShim -PathType Leaf)) { throw 'Scoop native shim is unavailable.' }",
     "foreach ($rnpTool in @('rnp','rnpkeys')) {",
