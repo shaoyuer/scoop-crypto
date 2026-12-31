@@ -118,8 +118,10 @@ foreach ($case in @(
     Invoke-Checked $sq ($g+@('sign','--signer-email',$email,'--signature-file',$signature,$message))
     Invoke-Checked $sq ($g+@('verify','--signer-file',$certificate,'--signature-file',$signature,$message))
     $tests += "$($case.Name)-sign-verify"
-    Invoke-Checked $sq ($g+@('encrypt','--for-file',$certificate,'--output',$cipher,$message))
-    Invoke-Checked $sq ($g+@('decrypt','--output',$clear,$cipher))
+    # sq requires an explicit signer (or an explicit opt-out). Test signed
+    # encryption and require one valid signature when decrypting.
+    Invoke-Checked $sq ($g+@('encrypt','--for-file',$certificate,'--signer-email',$email,'--output',$cipher,$message))
+    Invoke-Checked $sq ($g+@('decrypt','--signer-file',$certificate,'--signatures','1','--output',$clear,$cipher))
     if ((Sha256 $message) -cne (Sha256 $clear)) { throw "$($case.Name) round trip mismatch" }
     $tests += "$($case.Name)-encrypt-decrypt"
 }
