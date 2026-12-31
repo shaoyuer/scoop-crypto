@@ -16,7 +16,8 @@ class CompatibilityEvidenceTests(unittest.TestCase):
             "previous": {k: self.old[k] for k in ("package", "version", "sha256")},
             "candidate": self.new.copy(),
             "profiles": {"rsa": list(compat.CHECKS)},
-            "rsa_regression": list(compat.rnp_regression.CHECKS),
+            "rsa_regression": dict.fromkeys(("detached_signature", "rsa_decryption",
+                                             "subkey_binding", "uid_certification"), "passed"),
         }
 
     def validate(self, report=None, old=None, new=None):
@@ -27,8 +28,26 @@ class CompatibilityEvidenceTests(unittest.TestCase):
     def test_complete_strict_report_accepted(self):
         self.assertEqual(self.validate(), self.report)
 
+    def test_all_four_regressions_required_on_both_channels(self):
+        for package, profile in (("rnp", "rsa"), ("rnp-pqc", "hybrid")):
+            old = {**self.old, "package": package, "pqc_enabled": package == "rnp-pqc"}
+            new = {**self.new, "package": package}
+            report = {**self.report, "profiles": {profile: list(compat.CHECKS)},
+                      "previous": {**self.report["previous"], "package": package}, "candidate": new}
+            self.validate(report, old, new)
+            for case in report["rsa_regression"]:
+                for status in (None, "failed", "skipped"):
+                    with self.subTest(package=package, case=case, status=status):
+                        bad = copy.deepcopy(report)
+                        if status is None:
+                            del bad["rsa_regression"][case]
+                        else:
+                            bad["rsa_regression"][case] = status
+                        with self.assertRaises(ValueError):
+                            self.validate(bad, old, new)
+
     def test_fail_closed_on_bad_report(self):
-        for key, value in (("rsa_regression", []), ("mode", "diagnostic"), ("workflow_run", "124"),
+        for key, value in (("schema", 2), ("rsa_regression", []), ("mode", "diagnostic"), ("workflow_run", "124"),
                            ("workflow_commit", "d" * 64), ("profiles", {}),
                            ("candidate", {**self.new, "sha256": "f" * 64}),
                            ("previous", {**self.report["previous"], "version": "0.18.0"})):

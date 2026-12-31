@@ -15,7 +15,7 @@ import rnp_revision
 import rnp_regression
 import track
 
-SCHEMA = 2
+SCHEMA = 3
 CHECKS = (
     "old-key-and-artifacts-created",
     "candidate-reads-old-key-and-verifies-decrypts-old-artifacts",
@@ -99,7 +99,7 @@ def validate_report(report, previous, new, run, commit):
         "schema": SCHEMA, "mode": "strict", "workflow_run": str(run), "workflow_commit": commit,
         "previous": expected_old, "candidate": expected_new,
         "profiles": {p: list(CHECKS) for p in profiles(previous)},
-        "rsa_regression": list(rnp_regression.CHECKS),
+        "rsa_regression": rnp_regression.REQUIRED,
     }
     if report != expected:
         raise ValueError("Missing, stale, incomplete or non-strict RNP compatibility evidence")
@@ -260,7 +260,8 @@ def main():
             # longer creates legacy ciphertext. Never relax candidate policy.
             baseline = prev["package"] == "rnp" and prev["version"] == "0.18.1"
             generator = old if baseline else rnp_regression.reference(root)
-            checks = rnp_regression.regression(generator, newer, root / "regression", baseline)
+            checks = rnp_regression.regression(generator, newer, root / "regression",
+                                               package=package, reproduce=baseline)
         for profile in profiles({**prev, "pqc_enabled": enabled}):
             results[profile] = suite(old, newer, prev["version"], new["version"], root / profile,
                                      profile, diagnostic_legacy=args.diagnostic)
