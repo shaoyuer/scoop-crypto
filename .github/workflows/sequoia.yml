@@ -9,6 +9,8 @@ on:
       - '.github/workflows/sequoia.yml'
       - 'scripts/sequoia.py'
       - 'scripts/build-sequoia.ps1'
+      - 'scripts/sequoia-version.ps1'
+      - 'tests/test_build_sequoia.ps1'
       - 'trust/sequoia.json'
       - 'trust/sequoia-release.asc'
 permissions:
@@ -70,6 +72,9 @@ jobs:
           pattern: sequoia-source
           merge-multiple: true
           path: incoming
+      - name: Check build script and native version capture
+        shell: pwsh
+        run: ./tests/test_build_sequoia.ps1
       - name: Build and test Sequoia with OpenSSL
         if: ${{ hashFiles('incoming/source.json') != '' }}
         shell: pwsh

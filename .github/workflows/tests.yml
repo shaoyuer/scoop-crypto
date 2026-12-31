@@ -27,3 +27,6 @@ jobs:
       - name: Check PowerShell build script
         shell: pwsh
         run: ./tests/test_build_rnp.ps1
+      - name: Check Sequoia build and version capture
+        shell: pwsh
+        run: ./tests/test_build_sequoia.ps1

@@ -1,6 +1,7 @@
 param([Parameter(Mandatory)][string]$InputDir, [Parameter(Mandatory)][string]$OutputDir)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'sequoia-version.ps1')
 function Invoke-Checked {
     param([string]$Executable,[string[]]$Arguments)
     & $Executable @Arguments
@@ -91,8 +92,7 @@ $rustVersion = (& rustc -Vv) -join "`n"
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify rustc' }
 $cargoVersion = (& cargo -V) -join "`n"
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify cargo' }
-$versionOutput = (& $sq version) -join "`n"
-if ($LASTEXITCODE -ne 0 -or $versionOutput -notmatch ('(?m)^sq ' + [regex]::Escape($meta.version) + '\s*$')) { throw 'CLI version mismatch' }
+$versionOutput = Get-VerifiedSequoiaVersion -Executable $sq -ExpectedVersion $meta.version -ExpectedOpenPgpVersion $meta.openpgp_version
 Write-Host $versionOutput
 # No system keys or passwords are used. Confirm normal stateful key management for both profiles.
 $tests = @()
