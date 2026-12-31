@@ -95,17 +95,21 @@ function Test-Keys([string[]]$Installed,[switch]$RoundTrip) {
             if ($found -ne ($other -eq $p)) { throw "$p key isolation failed for $other" }
         }
         if ($RoundTrip) {
-            $plain = Join-Path $root "$p plaintext.txt"
-            $cipher = Join-Path $root "$p ciphertext.pgp"
-            $decrypted = Join-Path $root "$p decrypted.txt"
+            # Separate every cryptographic round: reuse the keyring, not old
+            # output files. This tests compatibility, not --overwrite behavior.
+            $round = Join-Path $root ("round " + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $round | Out-Null
+            $plain = Join-Path $round "$p plaintext.txt"
+            $cipher = Join-Path $round "$p ciphertext.pgp"
+            $decrypted = Join-Path $round "$p decrypted.txt"
             $sig = "$plain.sig"
             Set-Content -LiteralPath $plain -Value "RNP test $p" -Encoding utf8
             $key = @('--notty','--password','disposable-ci-password')
             $r = Shim $rec.Rnp
-            Invoke-Checked $r ($key+@('--userid',$rec.Uid,'--sign','--detach','--output',$sig,'--overwrite',$plain))
+            Invoke-Checked $r ($key+@('--userid',$rec.Uid,'--sign','--detach','--output',$sig,$plain))
             Invoke-Checked $r @('--notty','--verify',$sig)
-            Invoke-Checked $r @('--notty','--recipient',$rec.Uid,'--encrypt','--output',$cipher,'--overwrite',$plain)
-            Invoke-Checked $r ($key+@('--decrypt','--output',$decrypted,'--overwrite',$cipher))
+            Invoke-Checked $r @('--notty','--recipient',$rec.Uid,'--encrypt','--output',$cipher,$plain)
+            Invoke-Checked $r ($key+@('--decrypt','--output',$decrypted,$cipher))
             Assert-Equal (Get-FileHash -LiteralPath $plain).Hash (Get-FileHash -LiteralPath $decrypted).Hash "$p round trip"
         }
     }
@@ -211,4 +215,19 @@ $survivors = @($packages | Where-Object { $_ -ne 'rnp-pqc' })
 Test-Aliases $survivors
 Test-Keys $survivors
 foreach ($p in $survivors) { Assert-Equal (Snapshot $homes[$p]) $snapshots[$p] "$p survives preview purge" }
-Write-Host "PASS: $Order; legacy shim migration; six isolated homes; genuine Scoop update/reset/uninstall/reinstall; preview-only purge."
+foreach ($p in @('rnp-np','rnp-posix','rnp-pqc-np','rnp-pqc-posix')) {
+    Invoke-Scoop @('uninstall','--purge',$p)
+    $survivors = @($survivors | Where-Object { $_ -ne $p })
+    Test-Aliases $survivors
+    Test-Keys $survivors
+    foreach ($other in $packages | Where-Object { $_ -ne 'rnp-pqc' }) {
+        Assert-Equal (Snapshot $homes[$other]) $snapshots[$other] "$other survives external-layout purge"
+    }
+}
+Invoke-Scoop @('uninstall','--purge','rnp')
+Assert-Equal (Snapshot $homes['rnp']) '<missing>' 'stable purge removes its own home'
+Test-Aliases @()
+foreach ($p in @('rnp-np','rnp-posix','rnp-pqc-np','rnp-pqc-posix')) {
+    Assert-Equal (Snapshot $homes[$p]) $snapshots[$p] "$p survives both portable purges"
+}
+Write-Host "PASS: $Order; legacy shim migration; six isolated homes; genuine Scoop update/reset/uninstall/reinstall; portable-only data purge."
