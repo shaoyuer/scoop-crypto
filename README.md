@@ -40,11 +40,11 @@ All four are Windows x64 packages. The stable variants reuse the **exact same** 
 | rnp | rnp, rnpkeys | Scoop root / persist / rnp / home |
 | rnp-pqc | rnp-pqc, rnpkeys-pqc | Scoop root / persist / rnp-pqc / home |
 | rnp-np | rnp-np, rnpkeys-np | %LOCALAPPDATA%\RNP |
-| rnp-posix | rnp-posix, rnpkeys-posix | Upstream ~/.rnp |
+| rnp-posix | rnp-posix, rnpkeys-posix | %USERPROFILE%\.rnp |
 
 The portable packages use Scoop persist directories (including custom Scoop roots). Ordinary updates, uninstall and reinstall retain their own data; **scoop uninstall --purge rnp** or the equivalent preview command explicitly deletes that package's persisted home. Back up keys independently before purging, moving a Scoop root or downgrading across incompatible RNP formats. These packages are **per-user only**, not global installations: a shared persist directory is not suitable for private keys.
 
-The non-portable package binds LOCALAPPDATA when installed using the existing native Scoop shim executable, without a PowerShell or CMD data pipeline. It creates its empty directory if missing, never copies existing keys, and does not change HOME or other profile environment variables. Reinstall if the Windows profile path changes; uninstall and purge do not remove the external key home. POSIX here means the upstream dot-directory convention, not a Unix binary. Its install/update/uninstall never migrate or delete existing ~/.rnp; intentionally using its commands can read or modify that keyring. Do not install it merely to migrate keys automatically.
+The non-portable package binds LOCALAPPDATA when installed using the existing native Scoop shim executable, without a PowerShell or CMD data pipeline. It creates its empty directory if missing, never copies existing keys, and does not change HOME or other profile environment variables. Reinstall if the Windows profile path changes; uninstall and purge do not remove the external key home. POSIX here means the upstream dot-directory convention, not a Unix binary. It binds %USERPROFILE%\.rnp explicitly (rather than depending on HOME resolution in the Windows CLI). It creates an empty directory only if missing. Its install/update/uninstall never migrate or delete existing ~/.rnp; intentionally using its commands can read or modify that keyring. Do not install it merely to migrate keys automatically.
 
 The manifest change does not replace upstream ZIPs or increment the upstream version. If an older copy of this bucket's rnp or rnp-pqc is already installed, refresh the bucket and force-refresh **each installed package** once:
 

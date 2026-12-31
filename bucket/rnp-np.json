@@ -11,9 +11,9 @@
   },
   "pre_install": [
     "if ($global) { throw 'RNP key-management packages must be installed per user, without --global.' }",
-    "$rnpLocal = $env:LOCALAPPDATA",
-    "if ([string]::IsNullOrWhiteSpace($rnpLocal) -or ![IO.Path]::IsPathRooted($rnpLocal)) { throw 'LOCALAPPDATA must be an absolute directory.' }",
-    "$rnpHome = Join-Path $rnpLocal 'RNP'",
+    "$rnpProfile = $env:LOCALAPPDATA",
+    "if ([string]::IsNullOrWhiteSpace($rnpProfile) -or ![IO.Path]::IsPathRooted($rnpProfile)) { throw 'LOCALAPPDATA must be an absolute directory.' }",
+    "$rnpHome = Join-Path $rnpProfile 'RNP'",
     "if (!(Test-Path -LiteralPath $rnpHome)) { New-Item -ItemType Directory -Path $rnpHome -ErrorAction Stop | Out-Null }",
     "if (!(Test-Path -LiteralPath $rnpHome -PathType Container)) { throw 'RNP home must be a directory.' }",
     "$rnpShim = get_shim_path",

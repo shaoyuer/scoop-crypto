@@ -6,23 +6,24 @@ GLOBAL_GUARD = "if ($global) { throw 'RNP key-management packages must be instal
 PORTABLE_INIT = "New-Item -ItemType Directory -Path (Join-Path $dir 'home') -Force -ErrorAction Stop | Out-Null"
 
 # Use the installed Scoop native shim, not cmd.exe/PowerShell as a data
-# transport. The second shim binds the Windows profile path at installation.
-# Only create an empty home when missing; never read or migrate its keys.
-NP_INIT = [
-    "$rnpLocal = $env:LOCALAPPDATA",
-    "if ([string]::IsNullOrWhiteSpace($rnpLocal) -or ![IO.Path]::IsPathRooted($rnpLocal)) { throw 'LOCALAPPDATA must be an absolute directory.' }",
-    "$rnpHome = Join-Path $rnpLocal 'RNP'",
-    "if (!(Test-Path -LiteralPath $rnpHome)) { New-Item -ItemType Directory -Path $rnpHome -ErrorAction Stop | Out-Null }",
-    "if (!(Test-Path -LiteralPath $rnpHome -PathType Container)) { throw 'RNP home must be a directory.' }",
-    "$rnpShim = get_shim_path",
-    "if (!(Test-Path -LiteralPath $rnpShim -PathType Leaf)) { throw 'Scoop native shim is unavailable.' }",
-    "foreach ($rnpTool in @('rnp','rnpkeys')) {",
-    "    $rnpLauncher = Join-Path $dir ($rnpTool + '-np-launch')",
-    "    Copy-Item -LiteralPath $rnpShim -Destination ($rnpLauncher + '.exe') -Force -ErrorAction Stop",
-    "    $rnpTarget = Join-Path $dir ($rnpTool + '.exe')",
-    "    [IO.File]::WriteAllLines(($rnpLauncher + '.shim'), [string[]]@(('path = \"{0}\"' -f $rnpTarget), ('args = --homedir \"{0}\"' -f $rnpHome)), [Text.UTF8Encoding]::new($false))",
-    "}",
-]
+# transport. Bind the Windows profile path at installation; create an empty
+# home only if missing. Never read keys, migrate keys or change environment.
+def profile_init(env, folder, suffix):
+    return [
+        f"$rnpProfile = $env:{env}",
+        f"if ([string]::IsNullOrWhiteSpace($rnpProfile) -or ![IO.Path]::IsPathRooted($rnpProfile)) {{ throw '{env} must be an absolute directory.' }}",
+        f"$rnpHome = Join-Path $rnpProfile '{folder}'",
+        "if (!(Test-Path -LiteralPath $rnpHome)) { New-Item -ItemType Directory -Path $rnpHome -ErrorAction Stop | Out-Null }",
+        "if (!(Test-Path -LiteralPath $rnpHome -PathType Container)) { throw 'RNP home must be a directory.' }",
+        "$rnpShim = get_shim_path",
+        "if (!(Test-Path -LiteralPath $rnpShim -PathType Leaf)) { throw 'Scoop native shim is unavailable.' }",
+        "foreach ($rnpTool in @('rnp','rnpkeys')) {",
+        f"    $rnpLauncher = Join-Path $dir ($rnpTool + '{suffix}-launch')",
+        "    Copy-Item -LiteralPath $rnpShim -Destination ($rnpLauncher + '.exe') -Force -ErrorAction Stop",
+        "    $rnpTarget = Join-Path $dir ($rnpTool + '.exe')",
+        "    [IO.File]::WriteAllLines(($rnpLauncher + '.shim'), [string[]]@(('path = \"{0}\"' -f $rnpTarget), ('args = --homedir \"{0}\"' -f $rnpHome)), [Text.UTF8Encoding]::new($false))",
+        "}",
+    ]
 
 def source_package(name):
     if name not in NAMES:
@@ -57,13 +58,14 @@ def manifest(name, version, digest):
         m["notes"] = ['Default key home: $persist_dir\\home. Ordinary uninstall retains it; uninstall --purge deletes it.',
                       'Existing ~/.rnp is not migrated. Back up keys separately.']
     elif name == "rnp-np":
-        m["pre_install"].extend(NP_INIT)
+        m["pre_install"].extend(profile_init("LOCALAPPDATA", "RNP", suffix))
         m["bin"] = [[tool + "-np-launch.exe", tool + suffix] for tool in ("rnp", "rnpkeys")]
         m["notes"] = ['Default key home: %LOCALAPPDATA%\\RNP (bound when installed). Uninstall does not delete it.',
                       'Existing ~/.rnp is not migrated. Reinstall after changing the Windows profile path.']
     else:
-        m["bin"] = [[tool + ".exe", tool + suffix] for tool in ("rnp", "rnpkeys")]
-        m["notes"] = ['Uses the upstream default ~/.rnp. Installation does not read, copy, or delete existing keys.',
+        m["pre_install"].extend(profile_init("USERPROFILE", ".rnp", suffix))
+        m["bin"] = [[tool + "-posix-launch.exe", tool + suffix] for tool in ("rnp", "rnpkeys")]
+        m["notes"] = ['Default key home: %USERPROFILE%\\.rnp (upstream dot-directory convention). Installation does not read, copy, or delete existing keys.',
                       'Invoking these commands can read or change that existing keyring.']
     return m
 

@@ -10,20 +10,33 @@
     }
   },
   "pre_install": [
-    "if ($global) { throw 'RNP key-management packages must be installed per user, without --global.' }"
+    "if ($global) { throw 'RNP key-management packages must be installed per user, without --global.' }",
+    "$rnpProfile = $env:USERPROFILE",
+    "if ([string]::IsNullOrWhiteSpace($rnpProfile) -or ![IO.Path]::IsPathRooted($rnpProfile)) { throw 'USERPROFILE must be an absolute directory.' }",
+    "$rnpHome = Join-Path $rnpProfile '.rnp'",
+    "if (!(Test-Path -LiteralPath $rnpHome)) { New-Item -ItemType Directory -Path $rnpHome -ErrorAction Stop | Out-Null }",
+    "if (!(Test-Path -LiteralPath $rnpHome -PathType Container)) { throw 'RNP home must be a directory.' }",
+    "$rnpShim = get_shim_path",
+    "if (!(Test-Path -LiteralPath $rnpShim -PathType Leaf)) { throw 'Scoop native shim is unavailable.' }",
+    "foreach ($rnpTool in @('rnp','rnpkeys')) {",
+    "    $rnpLauncher = Join-Path $dir ($rnpTool + '-posix-launch')",
+    "    Copy-Item -LiteralPath $rnpShim -Destination ($rnpLauncher + '.exe') -Force -ErrorAction Stop",
+    "    $rnpTarget = Join-Path $dir ($rnpTool + '.exe')",
+    "    [IO.File]::WriteAllLines(($rnpLauncher + '.shim'), [string[]]@(('path = \"{0}\"' -f $rnpTarget), ('args = --homedir \"{0}\"' -f $rnpHome)), [Text.UTF8Encoding]::new($false))",
+    "}"
   ],
   "bin": [
     [
-      "rnp.exe",
+      "rnp-posix-launch.exe",
       "rnp-posix"
     ],
     [
-      "rnpkeys.exe",
+      "rnpkeys-posix-launch.exe",
       "rnpkeys-posix"
     ]
   ],
   "notes": [
-    "Uses the upstream default ~/.rnp. Installation does not read, copy, or delete existing keys.",
+    "Default key home: %USERPROFILE%\\.rnp (upstream dot-directory convention). Installation does not read, copy, or delete existing keys.",
     "Invoking these commands can read or change that existing keyring."
   ]
 }
