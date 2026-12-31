@@ -1,0 +1,17 @@
+{
+  "version": "0.18.1",
+  "description": "RNP OpenPGP CLI (Windows x64, stable)",
+  "homepage": "https://www.rnpgp.org/",
+  "license": "BSD-2-Clause",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/shaoyuer/scoop-crypto/releases/download/rnp-0.18.1/rnp-0.18.1-windows-x64.zip",
+      "hash": "a87e8ef19007a58f07b88494dff96c4edf8b08e005b1de19ac7f289528564a95"
+    }
+  },
+  "bin": [
+    "rnp.exe",
+    "rnpkeys.exe"
+  ],
+  "notes": "Uses the user's normal RNP home. Back up existing keys before migrating. Not a drop-in replacement for every GnuPG command."
+}
