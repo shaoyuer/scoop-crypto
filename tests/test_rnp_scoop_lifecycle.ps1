@@ -13,6 +13,9 @@ $fixture = Join-Path $root 'bucket-source'
 $posixHome = Join-Path $env:USERPROFILE '.rnp'
 if (Test-Path -LiteralPath $posixHome) { throw 'Runner already has an RNP home; refusing to use it.' }
 New-Item -ItemType Directory -Path $root,$env:SCOOP,$env:LOCALAPPDATA,$fixture,$posixHome -Force | Out-Null
+foreach ($folder in @('shims','buckets','apps','cache','persist')) {
+    New-Item -ItemType Directory -Path (Join-Path $env:SCOOP $folder) -Force | Out-Null
+}
 Set-Content -LiteralPath (Join-Path $posixHome 'unchanged-marker.txt') -Value 'Synthetic existing home' -Encoding utf8
 
 function Invoke-Checked([string]$Exe,[string[]]$Arguments) {
