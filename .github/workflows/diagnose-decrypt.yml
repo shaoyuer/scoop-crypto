@@ -1,0 +1,29 @@
+name: Reproduce short RSA decryption on signed release archives
+on:
+  push:
+    branches: ['fix/rnp-stable-0181-1']
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - name: Check out exact workflow commit (SHA-256 aware)
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${#GITHUB_SHA}" in
+            64) format=sha256 ;;
+            40) format=sha1 ;;
+            *) echo "Unexpected Git object ID length"; exit 1 ;;
+          esac
+          git init --object-format="$format"
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Verify both historical cases on original and preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/rnp_regression.py
