@@ -1,7 +1,8 @@
 """Deterministic RNP Scoop packaging. Release ZIPs remain immutable."""
 
-NAMES = ("rnp", "rnp-pqc", "rnp-np", "rnp-posix")
 STABLE_VARIANTS = ("rnp", "rnp-np", "rnp-posix")
+PREVIEW_VARIANTS = ("rnp-pqc", "rnp-pqc-np", "rnp-pqc-posix")
+NAMES = STABLE_VARIANTS + PREVIEW_VARIANTS
 GLOBAL_GUARD = "if ($global) { throw 'RNP key-management packages must be installed per user, without --global.' }"
 PORTABLE_INIT = "New-Item -ItemType Directory -Path (Join-Path $dir 'home') -Force -ErrorAction Stop | Out-Null"
 
@@ -28,7 +29,7 @@ def profile_init(env, folder, suffix):
 def source_package(name):
     if name not in NAMES:
         raise ValueError("Unknown RNP layout")
-    return "rnp-pqc" if name == "rnp-pqc" else "rnp"
+    return "rnp-pqc" if name in PREVIEW_VARIANTS else "rnp"
 
 def archive_url(name, version):
     source = source_package(name)
@@ -42,6 +43,8 @@ def manifest(name, version, digest):
         "rnp-pqc": "PQC preview, portable",
         "rnp-np": "stable, Windows local profile",
         "rnp-posix": "stable, upstream home convention",
+        "rnp-pqc-np": "PQC preview, Windows local profile",
+        "rnp-pqc-posix": "PQC preview, isolated dot-directory convention",
     }
     m = {
         "version": version,
@@ -57,22 +60,24 @@ def manifest(name, version, digest):
         m["bin"] = [[tool + ".exe", tool + suffix, '--homedir "$persist_dir\\home"'] for tool in ("rnp", "rnpkeys")]
         m["notes"] = ['Default key home: $persist_dir\\home. Ordinary uninstall retains it; uninstall --purge deletes it.',
                       'Existing ~/.rnp is not migrated. Back up keys separately.']
-    elif name == "rnp-np":
-        m["pre_install"].extend(profile_init("LOCALAPPDATA", "RNP", suffix))
-        m["bin"] = [[tool + "-np-launch.exe", tool + suffix] for tool in ("rnp", "rnpkeys")]
-        m["notes"] = ['Default key home: %LOCALAPPDATA%\\RNP (bound when installed). Uninstall does not delete it.',
+    elif name.endswith("-np"):
+        folder = "RNP-PQC" if name in PREVIEW_VARIANTS else "RNP"
+        m["pre_install"].extend(profile_init("LOCALAPPDATA", folder, suffix))
+        m["bin"] = [[tool + suffix + "-launch.exe", tool + suffix] for tool in ("rnp", "rnpkeys")]
+        m["notes"] = [f'Default key home: %LOCALAPPDATA%\\{folder} (bound when installed). Uninstall does not delete it.',
                       'Existing ~/.rnp is not migrated. Reinstall after changing the Windows profile path.']
     else:
-        m["pre_install"].extend(profile_init("USERPROFILE", ".rnp", suffix))
-        m["bin"] = [[tool + "-posix-launch.exe", tool + suffix] for tool in ("rnp", "rnpkeys")]
-        m["notes"] = ['Default key home: %USERPROFILE%\\.rnp (upstream dot-directory convention). Installation does not read, copy, or delete existing keys.',
+        folder = ".rnp-pqc" if name in PREVIEW_VARIANTS else ".rnp"
+        m["pre_install"].extend(profile_init("USERPROFILE", folder, suffix))
+        m["bin"] = [[tool + suffix + "-launch.exe", tool + suffix] for tool in ("rnp", "rnpkeys")]
+        m["notes"] = [f'Default key home: %USERPROFILE%\\{folder} ({"isolated" if name in PREVIEW_VARIANTS else "upstream"} dot-directory convention). Installation does not read, copy, or delete existing keys.',
                       'Invoking these commands can read or change that existing keyring.']
     return m
 
 def variants(evidence):
     """All layouts consume the one already-verified upstream asset."""
     name = evidence["package"]
-    packages = STABLE_VARIANTS if name == "rnp" else ("rnp-pqc",)
+    packages = STABLE_VARIANTS if name == "rnp" else PREVIEW_VARIANTS
     if name not in ("rnp", "rnp-pqc"):
         raise ValueError("Unexpected source package")
     return [(p, manifest(p, evidence["version"], evidence["sha256"]), {**evidence, "package": p}) for p in packages]

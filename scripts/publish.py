@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import track
 import rnp_layout
+import rnp_compat
 
 ROOT=track.ROOT
 NAMES={"gpg"} | set(rnp_layout.NAMES) | set(track.SSH_PACKAGE_NAMES.values())
@@ -100,6 +101,14 @@ def publish_rnp(path):
     url=f"https://github.com/shaoyuer/scoop-crypto/releases/download/{tag}/{zipname}"
     evidence={"package":name,"version":version,"url":url,"sha256":e["sha256"],**e,
               "build_workflow_commit":os.environ["GITHUB_SHA"],"build_run":os.environ["GITHUB_RUN_ID"]}
+    # Validate compatibility against the current main, not just the workflow
+    # checkout. A concurrent predecessor change invalidates the old report.
+    previous = load(ROOT/"provenance"/(name+".json"))
+    previous_manifest = load(ROOT/"bucket"/(name+".json"))
+    validate(name, previous_manifest, previous)
+    evidence["compatibility"] = rnp_compat.validate_report(
+        load(path/"compatibility.json"), previous, evidence,
+        os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_SHA"])
     layouts = rnp_layout.variants(evidence)
     # Validate every derived layout before publishing the immutable asset.
     for package, manifest, variant_evidence in layouts:
@@ -118,7 +127,7 @@ def publish_rnp(path):
     track.json_write(record,evidence)
     args=["gh","release","create",tag,str(archive),str(record),"--repo","shaoyuer/scoop-crypto",
           "--target",os.environ["GITHUB_SHA"],"--title",tag,"--notes",
-          "Authenticated upstream source; Windows x64 build. See provenance.json and GitHub artifact attestation."]
+          "Authenticated upstream source; Windows x64 build. Strict previous-version upgrade/downgrade keyring compatibility passed. See provenance.json and GitHub artifact attestation."]
     if name=="rnp-pqc":args.append("--prerelease")
     checked(*args)
     # Validate published asset digest (download hash), not merely the local ZIP.

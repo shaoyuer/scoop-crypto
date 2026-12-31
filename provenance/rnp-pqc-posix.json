@@ -1,0 +1,59 @@
+{
+  "package": "rnp-pqc-posix",
+  "version": "0.19.0-rc.2",
+  "url": "https://github.com/shaoyuer/scoop-crypto/releases/download/rnp-pqc-0.19.0-rc.2/rnp-pqc-0.19.0-rc.2-windows-x64.zip",
+  "sha256": "cd8cf8b410f2297c78206ffd67e9e8d045456999640be39932763c131f386d10",
+  "upstream": {
+    "package": "rnp-pqc",
+    "version": "0.19.0-rc.2",
+    "tag": "v0.19.0-rc.2",
+    "source": {
+      "url": "https://github.com/rnpgp/rnp/releases/download/v0.19.0-rc.2/rnp-v0.19.0-rc.2.tar.gz",
+      "sha256": "9c4ceaf1bba3b720027e927dfad17b20669bb7adf5011c7339d00d2b49181a97"
+    },
+    "checksum_file": {
+      "url": "https://github.com/rnpgp/rnp/releases/download/v0.19.0-rc.2/rnp-v0.19.0-rc.2.sha256",
+      "sha256": "4e1e83093c0be606715ac9c8ea91cbd89c586800ac48d80ff9fde10664182e88"
+    },
+    "classical_signature": {
+      "url": "https://github.com/rnpgp/rnp/releases/download/v0.19.0-rc.2/rnp-v0.19.0-rc.2.tar.gz.asc",
+      "sha256": "9bbe28ab291c5b1077ae78628464fcfdc9831cb94a01e9df3a46d99e5aa27339"
+    },
+    "pqc_signature": {
+      "url": "https://github.com/rnpgp/rnp/releases/download/v0.19.0-rc.2/rnp-v0.19.0-rc.2.tar.gz.pq.asc",
+      "sha256": "d7dad8f91a2fdfb1e7ada6da7af2667270f52b6fda4d0f011b408c1fe667c488"
+    },
+    "verification": {
+      "classical": [
+        "VALID 23D663C894A197250E9E8A4F0530FAAB6619692940B83980EEED19112E4FF254 DD3A84BC33C9B26CC3AFF27A4F6DE2E5555289DC5140278558B54E1C4424B939 RSA SHA512",
+        "VALID 23D663C894A197250E9E8A4F0530FAAB6619692940B83980EEED19112E4FF254 BCED43A4180D612ABA02D5985BA1CB6F0F7329799A21B4B92F318D40E5D42AEB ECDSA SHA512"
+      ],
+      "pq": [
+        "VALID 23D663C894A197250E9E8A4F0530FAAB6619692940B83980EEED19112E4FF254 23D663C894A197250E9E8A4F0530FAAB6619692940B83980EEED19112E4FF254 ML-DSA-87+ED448 SHA256"
+      ],
+      "verifier": {
+        "url": "https://github.com/rnpgp/rnp/releases/download/v0.19.0-rc.1/rnp-v0.19.0-rc.1-x86_64-unknown-linux-gnu-botan.tar.gz",
+        "sha256": "6991f39ff36cc81e332fb90d64a6f59b275062133826c5ffce4cb68b44d5b5ed",
+        "source_ref": "refs/tags/v0.19.0-rc.1",
+        "source_digest": "830f16c6535c6590004ad33a180574aed133471c",
+        "signer_workflow": "riboseinc/provenance-release/.github/workflows/release.yml",
+        "signer_digest": "f51a7eaf5fde52950d64ddbd531612e3f980ae20"
+      },
+      "verifier_attestation": "verified"
+    },
+    "vcpkg_commit": "f42d0ebb81d16d419c0afc62ebab27867c0b2c61"
+  },
+  "zip_name": "rnp-pqc-0.19.0-rc.2-windows-x64.zip",
+  "vcpkg_commit": "f42d0ebb81d16d419c0afc62ebab27867c0b2c61",
+  "backend": "botan",
+  "pqc_enabled": true,
+  "smoke_tests": [
+    "rnp --version",
+    "rnpkeys --version",
+    "key generation",
+    "detached sign/verify",
+    "public-key encrypt/decrypt"
+  ],
+  "build_workflow_commit": "222f3faf7e88905f258e8d08ef10d0db8247ef9978b4ebcf99a43f4d02fc8914",
+  "build_run": "52925360573"
+}

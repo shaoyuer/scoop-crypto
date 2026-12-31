@@ -4,6 +4,8 @@ on:
     paths:
       - 'bucket/rnp*.json'
       - 'scripts/rnp_layout.py'
+      - 'scripts/rnp_compat.py'
+      - '.github/workflows/rnp.yml'
       - 'scripts/publish.py'
       - 'tests/test_rnp*'
       - '.github/workflows/rnp-lifecycle.yml'
@@ -11,6 +13,8 @@ on:
     paths:
       - 'bucket/rnp*.json'
       - 'scripts/rnp_layout.py'
+      - 'scripts/rnp_compat.py'
+      - '.github/workflows/rnp.yml'
       - 'scripts/publish.py'
       - 'tests/test_rnp*'
       - '.github/workflows/rnp-lifecycle.yml'
@@ -50,3 +54,45 @@ jobs:
         env:
           INSTALL_ORDER: ${{ matrix.order }}
         run: ./tests/test_rnp_scoop_lifecycle.ps1 -Order $env:INSTALL_ORDER
+  real-version-diagnostic:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - name: Check out exact workflow commit (SHA-256 aware)
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${#GITHUB_SHA}" in
+            64) format=sha256 ;;
+            40) format=sha1 ;;
+            *) echo "Unexpected Git object ID length"; exit 1 ;;
+          esac
+          git init --object-format="$format"
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Validate compatibility evidence contract
+        shell: pwsh
+        run: python -m unittest discover -s tests -p test_rnp_compat.py -v
+      - name: Exercise two genuine released versions (diagnostic only)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $stable = (Get-Content -Raw provenance/rnp.json | ConvertFrom-Json).version
+          $preview = (Get-Content -Raw provenance/rnp-pqc.json | ConvertFrom-Json).version
+          if ($stable -ne '0.18.1' -or $preview -ne '0.19.0-rc.2') {
+            Write-Host 'The original cross-channel diagnostic pair has changed. Strict same-channel publication tests are authoritative.'
+            exit 0
+          }
+          python scripts/rnp_compat.py --diagnostic --report diagnostic/compatibility.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload non-publishable diagnostic evidence
+        if: ${{ hashFiles('diagnostic/compatibility.json') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: real-version-diagnostic
+          path: diagnostic/compatibility.json
+          if-no-files-found: error
+          retention-days: 7

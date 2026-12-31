@@ -11,12 +11,15 @@ $env:SCOOP_CACHE = Join-Path $root 'cache'
 $env:LOCALAPPDATA = Join-Path $root 'Local AppData'
 $fixture = Join-Path $root 'bucket-source'
 $posixHome = Join-Path $env:USERPROFILE '.rnp'
-if (Test-Path -LiteralPath $posixHome) { throw 'Runner already has an RNP home; refusing to use it.' }
-New-Item -ItemType Directory -Path $root,$env:SCOOP,$env:LOCALAPPDATA,$fixture,$posixHome -Force | Out-Null
+$pqcPosixHome = Join-Path $env:USERPROFILE '.rnp-pqc'
+if ((Test-Path -LiteralPath $posixHome) -or (Test-Path -LiteralPath $pqcPosixHome)) { throw 'Runner already has an RNP home; refusing to use it.' }
+New-Item -ItemType Directory -Path $root,$env:SCOOP,$env:LOCALAPPDATA,$fixture,$posixHome,$pqcPosixHome -Force | Out-Null
 foreach ($folder in @('shims','buckets','apps','cache','persist')) {
     New-Item -ItemType Directory -Path (Join-Path $env:SCOOP $folder) -Force | Out-Null
 }
 Set-Content -LiteralPath (Join-Path $posixHome 'unchanged-marker.txt') -Value 'Synthetic existing home' -Encoding utf8
+
+Set-Content -LiteralPath (Join-Path $pqcPosixHome 'unchanged-marker.txt') -Value 'Synthetic existing PQC home' -Encoding utf8
 
 function Invoke-Checked([string]$Exe,[string[]]$Arguments) {
     $global:LASTEXITCODE = 0
@@ -48,13 +51,15 @@ function Commit-Fixture([string]$Message) {
 function Pull-Fixture {
     Invoke-Checked git @('-C',(Join-Path $env:SCOOP 'buckets/lifecycle'),'pull','--ff-only')
 }
-$packages = @('rnp','rnp-pqc','rnp-np','rnp-posix')
+$packages = @('rnp','rnp-pqc','rnp-np','rnp-posix','rnp-pqc-np','rnp-pqc-posix')
 $portable = if ($Order -eq 'stable-first') { @('rnp','rnp-pqc') } else { @('rnp-pqc','rnp') }
 $homes = @{
     rnp = Join-Path $env:SCOOP 'persist/rnp/home'
     'rnp-pqc' = Join-Path $env:SCOOP 'persist/rnp-pqc/home'
     'rnp-np' = Join-Path $env:LOCALAPPDATA 'RNP'
     'rnp-posix' = $posixHome
+    'rnp-pqc-np' = Join-Path $env:LOCALAPPDATA 'RNP-PQC'
+    'rnp-pqc-posix' = $pqcPosixHome
 }
 $records = @{}
 $manifests = @{}
@@ -77,7 +82,7 @@ function Test-Aliases([string[]]$Installed) {
 }
 function New-TestKey([string]$Package,[string[]]$Extra=@(),[string]$Uid=$records[$Package].Uid) {
     $a = @('--notty','--password','disposable-ci-password','--userid',$Uid)
-    if ($Package -eq 'rnp-pqc') { $a += @('--alg','ML-DSA-65+ED25519','--sub-alg','ML-KEM-768+X25519') }
+    if ($Package -like 'rnp-pqc*') { $a += @('--alg','ML-DSA-65+ED25519','--sub-alg','ML-KEM-768+X25519') }
     else { $a += @('--numbits','2048') }
     Invoke-Checked (Shim $records[$Package].Keys) ($Extra+$a+@('--generate-key'))
 }
@@ -133,6 +138,7 @@ foreach ($p in $portable) {
 Commit-Fixture 'Legacy layout'
 Invoke-Checked git @('clone','--no-hardlinks',$fixture,(Join-Path $env:SCOOP 'buckets/lifecycle'))
 $before = Snapshot $posixHome
+$pqcBefore = Snapshot $pqcPosixHome
 foreach ($p in $portable) { Invoke-Scoop @('install','--no-update-scoop',"lifecycle/$p") }
 Assert-Equal (Snapshot $posixHome) $before 'legacy install leaves existing .rnp intact'
 foreach ($p in $packages) { Write-Fixture $p $manifests[$p] }
@@ -140,13 +146,18 @@ Commit-Fixture 'Current isolated layout'
 Pull-Fixture
 foreach ($p in $portable) { Invoke-Scoop @('update','--force',$p) }
 Test-Aliases $portable
-foreach ($p in @('rnp-np','rnp-posix')) { Invoke-Scoop @('install','--no-update-scoop',"lifecycle/$p") }
+foreach ($p in @('rnp-np','rnp-posix','rnp-pqc-np','rnp-pqc-posix')) { Invoke-Scoop @('install','--no-update-scoop',"lifecycle/$p") }
 Test-Aliases $packages
-Assert-Equal (Snapshot $posixHome) $before 'all four installs leave .rnp intact'
+Assert-Equal (Snapshot $posixHome) $before 'all six installs leave .rnp intact'
+Assert-Equal (Snapshot $pqcPosixHome) $pqcBefore 'all six installs leave .rnp-pqc intact'
 Assert-Equal (Snapshot $homes['rnp-np']) '' 'NP install creates only an empty home'
-foreach ($p in @('rnp','rnp-pqc','rnp-np')) { New-TestKey $p }
+Assert-Equal (Snapshot $homes['rnp-pqc-np']) '' 'PQC NP install creates only an empty home'
+foreach ($p in @('rnp','rnp-pqc','rnp-np','rnp-pqc-np')) { New-TestKey $p }
 Assert-Equal (Snapshot $posixHome) $before 'other key generation leaves .rnp intact'
+Assert-Equal (Snapshot $pqcPosixHome) $pqcBefore 'other key generation leaves .rnp-pqc intact'
 New-TestKey 'rnp-posix'
+Assert-Equal (Snapshot $pqcPosixHome) $pqcBefore 'stable POSIX does not touch preview POSIX'
+New-TestKey 'rnp-pqc-posix'
 Test-Keys $packages -RoundTrip
 
 # Explicit override must be honored without changing the default home.
@@ -196,8 +207,8 @@ foreach ($p in $packages) {
 }
 Invoke-Scoop @('uninstall','--purge','rnp-pqc')
 Assert-Equal (Snapshot $homes['rnp-pqc']) '<missing>' 'preview purge removes its own home'
-$survivors = @('rnp','rnp-np','rnp-posix')
+$survivors = @($packages | Where-Object { $_ -ne 'rnp-pqc' })
 Test-Aliases $survivors
 Test-Keys $survivors
 foreach ($p in $survivors) { Assert-Equal (Snapshot $homes[$p]) $snapshots[$p] "$p survives preview purge" }
-Write-Host "PASS: $Order; legacy shim migration; four isolated homes; genuine Scoop update/reset/uninstall/reinstall; preview-only purge."
+Write-Host "PASS: $Order; legacy shim migration; six isolated homes; genuine Scoop update/reset/uninstall/reinstall; preview-only purge."

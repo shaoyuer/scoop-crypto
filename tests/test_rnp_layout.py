@@ -25,8 +25,8 @@ class RnpLayoutTests(unittest.TestCase):
                 self.assertTrue(all(entry[2] == '--homedir "$persist_dir\\home"' for entry in m["bin"]))
             else:
                 self.assertNotIn("persist", m)
-        self.assertEqual(len(aliases), 8)
-        self.assertEqual(len(set(aliases)), 8)
+        self.assertEqual(len(aliases), 12)
+        self.assertEqual(len(set(aliases)), 12)
 
     def test_aliases_share_exact_verified_stable_asset(self):
         stable = publish.load(track.ROOT / "provenance/rnp.json")
@@ -39,7 +39,13 @@ class RnpLayoutTests(unittest.TestCase):
 
     def test_preview_is_independent(self):
         e = publish.load(track.ROOT / "provenance/rnp-pqc.json")
-        self.assertEqual([n for n, _, _ in rnp_layout.variants(e)], ["rnp-pqc"])
+        generated = rnp_layout.variants(e)
+        self.assertEqual([n for n, _, _ in generated], list(rnp_layout.PREVIEW_VARIANTS))
+        for name, manifest, evidence in generated:
+            self.assertEqual(evidence, {**e, "package": name})
+            self.assertEqual(manifest, publish.load(track.ROOT / "bucket" / f"{name}.json"))
+            self.assertEqual(evidence, publish.load(track.ROOT / "provenance" / f"{name}.json"))
+            publish.validate(name, manifest, evidence)
 
     def test_unreviewed_hooks_and_shims_rejected(self):
         for name in rnp_layout.NAMES:

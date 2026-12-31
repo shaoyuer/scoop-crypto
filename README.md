@@ -25,6 +25,8 @@ Other packages become available only after the corresponding Actions workflow su
 | `rnp-pqc` | Preview, portable | Same checks, explicit PQC feature enablement and PQC CLI smoke tests |
 | `rnp-np` | Stable, non-portable | Same authenticated stable ZIP; Windows local profile home |
 | `rnp-posix` | Stable, upstream home | Same authenticated stable ZIP; upstream `~/.rnp` convention |
+| `rnp-pqc-np` | Preview, non-portable | Same authenticated preview ZIP; separate Windows local profile home |
+| `rnp-pqc-posix` | Preview, dot-directory home | Same authenticated preview ZIP; separate `~/.rnp-pqc` |
 | `sequoia-sq` | Stable | Signed upstream Git tag, SHA-256 of source archive and Cargo.lock, Windows x64 OpenSSL build, classical and PQC smoke tests |
 
 Microsoft may have no recent stable tagged release with a SHA-256 asset digest. The `openssh-stable` package will remain unavailable until the required conditions are met. Preview and stable are never substituted for each other. The former `openssh-preview` manifest was renamed to `openssh` to match Scoop Main's existing package name and preserve `apps/openssh/current` during a source migration. Do not install the former preview name alongside the renamed package, because their shims can conflict. OpenSSH does not install or enable sshd or ssh-agent services. RNP is not a drop-in replacement for all GnuPG CLI operations.
@@ -33,7 +35,7 @@ Before migrating an existing installation, inspect `scoop list`, back up the act
 
 ### RNP layouts and coexistence
 
-All four are Windows x64 packages. The stable variants reuse the **exact same** authenticated release ZIP and SHA-256; no duplicate or modified upstream binary is published. The preview uses its own authenticated ZIP. Each package has two distinct native Scoop shims:
+All six are Windows x64 packages. The stable variants reuse the **exact same** authenticated release ZIP and SHA-256; no duplicate or modified upstream binary is published. The three preview layouts likewise reuse their own authenticated ZIP and SHA-256. Each package has two distinct native Scoop shims:
 
 | Package | Commands | Default key home |
 |---|---|---|
@@ -41,10 +43,12 @@ All four are Windows x64 packages. The stable variants reuse the **exact same** 
 | rnp-pqc | rnp-pqc, rnpkeys-pqc | Scoop root / persist / rnp-pqc / home |
 | rnp-np | rnp-np, rnpkeys-np | %LOCALAPPDATA%\RNP |
 | rnp-posix | rnp-posix, rnpkeys-posix | %USERPROFILE%\.rnp |
+| rnp-pqc-np | rnp-pqc-np, rnpkeys-pqc-np | %LOCALAPPDATA%\RNP-PQC |
+| rnp-pqc-posix | rnp-pqc-posix, rnpkeys-pqc-posix | %USERPROFILE%\.rnp-pqc |
 
 The portable packages use Scoop persist directories (including custom Scoop roots). Ordinary updates, uninstall and reinstall retain their own data; **scoop uninstall --purge rnp** or the equivalent preview command explicitly deletes that package's persisted home. Back up keys independently before purging, moving a Scoop root or downgrading across incompatible RNP formats. These packages are **per-user only**, not global installations: a shared persist directory is not suitable for private keys.
 
-The non-portable package binds LOCALAPPDATA when installed using the existing native Scoop shim executable, without a PowerShell or CMD data pipeline. It creates its empty directory if missing, never copies existing keys, and does not change HOME or other profile environment variables. Reinstall if the Windows profile path changes; uninstall and purge do not remove the external key home. POSIX here means the upstream dot-directory convention, not a Unix binary. It binds %USERPROFILE%\.rnp explicitly (rather than depending on HOME resolution in the Windows CLI). It creates an empty directory only if missing. Its install/update/uninstall never migrate or delete existing ~/.rnp; intentionally using its commands can read or modify that keyring. Do not install it merely to migrate keys automatically.
+The NP packages bind their respective LOCALAPPDATA folder when installed using the existing native Scoop shim executable, without a PowerShell or CMD data pipeline. Each creates its empty directory if missing, never copies existing keys, and does not change HOME or other profile environment variables. Reinstall if the Windows profile path changes; uninstall and purge do not remove the external key home. POSIX here means the upstream dot-directory convention, not a Unix binary. The stable POSIX layout binds %USERPROFILE%\.rnp explicitly (rather than depending on HOME resolution in the Windows CLI). It creates an empty directory only if missing. The preview POSIX layout instead binds %USERPROFILE%\.rnp-pqc, never the stable directory. Installation/update/uninstall never migrate or delete either existing dot-directory; intentionally using each layout’s commands can read or modify its own keyring. Do not install it merely to migrate keys automatically.
 
 The manifest change does not replace upstream ZIPs or increment the upstream version. If an older copy of this bucket's rnp or rnp-pqc is already installed, refresh the bucket and force-refresh **each installed package** once:
 
@@ -54,16 +58,28 @@ scoop update --force rnp
 scoop update --force rnp-pqc
 ~~~
 
-Skip force-refresh for a package that is not installed; install the desired additional layouts using scoop install crypto/rnp-pqc, scoop install crypto/rnp-np or scoop install crypto/rnp-posix. Check with Get-Command rnp, rnpkeys, rnp-pqc, rnpkeys-pqc, rnp-np, rnpkeys-np, rnp-posix, rnpkeys-posix -All. A regular update may not reinstall a same-version manifest. Old raw binary paths bypass the shim defaults; call the named commands, or pass an explicit --homedir. An explicit --homedir deliberately selects a different directory. Do not point the portable or preview tool at a real legacy keyring unless you have independently backed up and verified it.
+Skip force-refresh for a package that is not installed; install the desired additional layouts using scoop install crypto/rnp-pqc, scoop install crypto/rnp-np, scoop install crypto/rnp-posix, scoop install crypto/rnp-pqc-np or scoop install crypto/rnp-pqc-posix. Check with Get-Command rnp, rnpkeys, rnp-pqc, rnpkeys-pqc, rnp-np, rnpkeys-np, rnp-posix, rnpkeys-posix, rnp-pqc-np, rnpkeys-pqc-np, rnp-pqc-posix, rnpkeys-pqc-posix -All. A regular update may not reinstall a same-version manifest. Old raw binary paths bypass the shim defaults; call the named commands, or pass an explicit --homedir. An explicit --homedir deliberately selects a different directory. Do not point the portable or preview tool at a real legacy keyring unless you have independently backed up and verified it.
 
-The reviewed manifest generator is scripts/rnp_layout.py. Publication generates the stable layouts together from the same verified build; arbitrary candidate hooks are rejected. The Windows RNP Scoop lifecycle workflow exercises real Scoop with released ZIPs, synthetic keyrings, both historical shim installation orders, same-version force refresh, manifest-version updates, reset, uninstall/reinstall, and preview-only purge. Its fixture version increment intentionally does not simulate a new upstream cryptographic implementation or guarantee cross-version key format compatibility. No personal keys are needed.
+The reviewed manifest generator is scripts/rnp_layout.py. Publication generates all three layouts of each channel together from its own verified build; arbitrary candidate hooks are rejected. The Windows RNP Scoop lifecycle workflow exercises real Scoop with released ZIPs, synthetic keyrings, both historical shim installation orders, same-version force refresh, manifest-version updates, reset, uninstall/reinstall, and preview-only purge. Its fixture version increment intentionally does not simulate a new upstream cryptographic implementation or guarantee cross-version key format compatibility. No personal keys are needed.
+
+### Actual upgrade and downgrade compatibility gate
+
+Before releasing any new RNP ZIP, the read-only Windows compatibility job downloads the exact previously published ZIP for the **same channel**, checks its committed SHA-256 and GitHub attestation, and checks the new candidate ZIP against its build metadata. It verifies both actual CLI version strings, requires different versions and digests, and uses disposable password-protected keys in a temporary directory (never a user profile).
+
+- The predecessor creates the keyring, detached signatures and encrypted binary test messages. The candidate reads the unchanged on-disk keyring, verifies earlier signatures and decrypts earlier ciphertext byte-for-byte; it also signs/encrypts using the existing key.
+- The candidate generates another key with the same tested algorithm in that same home, exercising keyring writes, not an export/import migration. The predecessor is then run against the candidate-written home; it must read both keys, verify/decrypt artifacts made by the candidate, and sign/encrypt using both keys. The candidate must verify and decrypt the post-downgrade artifacts.
+- Stable tests the RSA key profile used by 0.18.1 (and hybrid once the preceding stable build supports PQC); preview tests ML-DSA-65+Ed25519 signing and ML-KEM-768+X25519 encryption. This is representative coverage, not a proof of all OpenPGP packet formats, historical keys, algorithms or configurations. A newer-only algorithm cannot be assumed usable on an old version.
+
+The production gate uses default encryption policy, with **no automatic compatibility fallback**. If any operation fails (including disabled legacy algorithms or unsupported formats), publication stops; changing policy requires a reviewed decision. The publish job requires successful source/build/compatibility jobs and an exact strict report matching the workflow run, tested archive digests, versions, profiles and the current published predecessor on main. It records the compatibility report in release provenance; no private keys or plaintext test files are uploaded. Missing or stale reports block publication.
+
+The lifecycle workflow also exercises the actual already published 0.18.1 -> 0.19.0-rc.2 -> 0.18.1 Windows binaries as a **cross-channel diagnostic** with explicit legacy RSA encryption enabled only for the candidate. This diagnostic is not a production gate or authorization to use legacy encryption; it is separate from same-channel default-policy testing and cannot satisfy the publishing evidence contract. The diagnostic is specific to that historical pair; subsequent updates use the per-channel gate.
 
 ## Maintainer workflow
 
 - `track.yml` polls GnuPG and Win32-OpenSSH every six hours.
 - `rnp.yml` polls stable and RC RNP every twelve hours and builds only newly verified sources on a Windows 2022 x64 runner. It uses the Botan backend, pinned vcpkg revision, and explicit PQC configuration for the RC and stable releases >= 0.19.
 - `sequoia.yml` tracks signed stable Sequoia CLI tags every twelve hours and builds the authenticated workspace using its original Cargo.lock, an explicitly pinned vcpkg revision, and OpenSSL. Both RSA and ML-DSA/ML-KEM round-trip tests must pass before publishing.
-- Every newly verified manifest is published automatically on `main` after the read-only verification job. RNP ZIP files and provenance are attached to versioned GitHub Releases. The publishing job checks the GitHub attestation and re-downloads the published ZIP to validate its SHA-256.
+- Every newly verified manifest is published automatically on `main` after the read-only verification job; RNP additionally requires strict cross-version compatibility against the previously published same-channel build. RNP ZIP files and provenance are attached to versioned GitHub Releases. The publishing job checks the GitHub attestation and re-downloads the published ZIP to validate its SHA-256.
 - Workflows are also manually dispatchable. Third-party Actions pin full commit SHAs. Verification/build jobs have read-only repository permissions and do not persist checkout credentials. Publication is separate and does not run upstream binaries.
 - No Scoop `autoupdate` or `checkver` hooks can bypass the validation workflow.
 - Missing signatures, unknown signing keys, changed same-version assets/evidence, rollbacks, unsupported release formats, dependency build failures and invalid signatures fail closed. No existing version is silently overwritten.

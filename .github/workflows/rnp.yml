@@ -12,6 +12,8 @@ on:
       - 'scripts/track.py'
       - 'scripts/publish.py'
       - 'scripts/rnp_layout.py'
+      - 'scripts/rnp_compat.py'
+      - 'tests/test_rnp_compat.py'
       - 'trust/policy.json'
       - 'trust/rnp-current.asc'
       - 'tests/test_build_rnp.ps1'
@@ -60,7 +62,6 @@ jobs:
           retention-days: 7
   build:
     needs: source
-    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
@@ -103,9 +104,55 @@ jobs:
           path: work/output/
           if-no-files-found: error
           retention-days: 7
-  publish:
+  compatibility:
     needs: build
-    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable, preview]
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - name: Check out exact workflow commit (SHA-256 aware)
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${#GITHUB_SHA}" in
+            64) format=sha256 ;;
+            40) format=sha1 ;;
+            *) echo "Unexpected Git object ID length"; exit 1 ;;
+          esac
+          git init --object-format="$format"
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Check compatibility gate validation
+        shell: pwsh
+        run: python -m unittest discover -s tests -p test_rnp_compat.py -v
+      - name: Download candidate artifact if present
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: built-${{ matrix.channel }}
+          merge-multiple: true
+          path: candidate
+      - name: Verify published predecessor and test actual upgrade and downgrade
+        if: ${{ hashFiles('candidate/build.json') != '' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ matrix.channel }}
+        run: python scripts/rnp_compat.py --channel $env:CHANNEL --candidate candidate --report tested/compatibility.json
+      - name: Upload strict compatibility evidence
+        if: ${{ hashFiles('candidate/build.json') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: compat-${{ matrix.channel }}
+          path: tested/compatibility.json
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: [build, compatibility]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -133,6 +180,10 @@ jobs:
         with:
           pattern: built-*
           path: incoming
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: compat-*
+          path: incoming
       - name: Generate build provenance
         if: ${{ hashFiles('incoming/built-*/*.zip') != '' }}
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
@@ -145,6 +196,8 @@ jobs:
           set -euo pipefail
           for d in incoming/built-*; do
             [ -f "$d/build.json" ] || continue
+            channel="${d##*/built-}"
+            cp "incoming/compat-$channel/compatibility.json" "$d/compatibility.json"
             python3 scripts/publish.py rnp "$d"
             git add -- bucket provenance
             if ! git diff --cached --quiet; then
