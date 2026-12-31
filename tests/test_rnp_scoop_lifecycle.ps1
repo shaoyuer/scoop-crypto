@@ -1,6 +1,6 @@
 # Disposable Windows CI only. Verify the actual published archives through
 # Scoop's normal hash-checked installation; never use a personal key store.
-param([ValidateSet('stable-first','preview-first')][string]$Order = 'stable-first')
+param([ValidateSet('stable-first','preview-first')][string]$Order = 'stable-first', [string]$CandidateDir)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') { throw 'Ephemeral Windows CI only' }
@@ -66,7 +66,7 @@ $manifests = @{}
 foreach ($p in $packages) {
     $manifests[$p] = Get-Content -Raw -LiteralPath (Join-Path $project "bucket/$p.json") | ConvertFrom-Json -AsHashtable
     $suffix = $p.Substring(3)
-    $records[$p] = @{ Rnp="rnp$suffix"; Keys="rnpkeys$suffix"; Uid="CI $p <$p@example.invalid>"; Version=$manifests[$p].version }
+    $records[$p] = @{ Rnp="rnp$suffix"; Keys="rnpkeys$suffix"; Uid="CI $p <$p@example.invalid>"; Version=($manifests[$p].version -replace '^0\.18\.1-1$','0.18.1') }
 }
 function Test-Aliases([string[]]$Installed) {
     foreach ($p in $packages) {
@@ -130,6 +130,57 @@ $script:ScoopScript = Join-Path $scoopDir 'bin/scoop.ps1'
 $env:Path = (Join-Path $env:SCOOP 'shims') + ';' + $env:Path
 Invoke-Checked git @('init',$fixture)
 New-Item -ItemType Directory -Path (Join-Path $fixture 'bucket') | Out-Null
+if ($CandidateDir) {
+    # Run Scoop itself against a real unpublished ZIP via its verified cache.
+    $build = Get-Content -Raw -LiteralPath (Join-Path $CandidateDir 'build.json') | ConvertFrom-Json
+    $version = $build.package_version
+    $archive = Join-Path $CandidateDir $build.zip_name
+    Assert-Equal (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant() $build.sha256 'candidate ZIP digest'
+    $expanded = Join-Path $root 'expected'
+    Expand-Archive -LiteralPath $archive -DestinationPath $expanded
+    $target = if ($build.upstream.package -eq 'rnp') { @('rnp','rnp-np','rnp-posix') } else { @('rnp-pqc','rnp-pqc-np','rnp-pqc-posix') }
+    foreach ($p in $packages) { Write-Fixture $p $manifests[$p] }
+    Commit-Fixture 'Authenticated predecessor layouts'
+    Invoke-Checked git @('clone','--no-hardlinks',$fixture,(Join-Path $env:SCOOP 'buckets/lifecycle'))
+    foreach ($p in $packages) {
+        Invoke-Scoop @('install','--no-update-scoop',"lifecycle/$p")
+        New-TestKey $p
+    }
+    Test-Aliases $packages
+    Test-Keys $packages
+    $snapshots = @{}
+    foreach ($p in $packages) { $snapshots[$p] = Snapshot $homes[$p] }
+    foreach ($p in $target) {
+        $next = $manifests[$p]
+        $next.version = $version
+        $url = "https://github.com/shaoyuer/scoop-crypto/releases/download/$($build.upstream.package)-$version/$($build.zip_name)"
+        $next.architecture.'64bit'.url = $url
+        $next.architecture.'64bit'.hash = $build.sha256
+        Write-Fixture $p $next
+        # The pinned Scoop accepts the legacy cache name when already present.
+        $cacheName = $p + '#' + $version + '#' + ($url -replace '[^\w\.\-]+', '_')
+        Copy-Item -LiteralPath $archive -Destination (Join-Path $env:SCOOP_CACHE $cacheName)
+    }
+    Commit-Fixture 'Candidate layouts'
+    Pull-Fixture
+    foreach ($p in $target) {
+        Invoke-Scoop @('update',$p)
+        if (!(Test-Path -LiteralPath (Join-Path $env:SCOOP "apps/$p/$version") -PathType Container)) { throw "$p upgrade missing" }
+        foreach ($exe in @('rnp.exe','rnpkeys.exe')) {
+            $expected = (Get-FileHash -LiteralPath (Join-Path $expanded $exe)).Hash
+            $actual = (Get-FileHash -LiteralPath (Join-Path $env:SCOOP "apps/$p/current/$exe")).Hash
+            Assert-Equal $actual $expected "$p current/$exe must match candidate"
+        }
+        $records[$p].Version = $build.upstream.version
+        Test-Aliases $packages
+        Test-Keys $packages
+        Assert-Homes $snapshots
+    }
+    Test-Keys $target -RoundTrip
+    Assert-Homes $snapshots
+    Write-Host "PASS: real Scoop upgrade to $version, all three layouts, six distinct homes"
+    return
+}
 # Start with the historical, conflicting shim names and the same actual ZIPs.
 foreach ($p in $portable) {
     $old = ($manifests[$p] | ConvertTo-Json -Depth 20 | ConvertFrom-Json -AsHashtable)

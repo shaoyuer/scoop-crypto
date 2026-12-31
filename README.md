@@ -33,9 +33,25 @@ Microsoft may have no recent stable tagged release with a SHA-256 asset digest. 
 
 Before migrating an existing installation, inspect `scoop list`, back up the actual GnuPG home and verify `gpgconf --list-dirs homedir`. The GnuPG manifest preserves Scoop's existing package name and `home` persistence; it does not silently copy old AppData keys or revoke anything. Use `scoop install crypto/<package>` for clean installations.
 
+### RNP stable 0.18.1-1 (Windows x64)
+
+The three stable packages (`rnp`, `rnp-np`, `rnp-posix`) use Scoop revision **0.18.1-1** for the [upstream RSA fix](https://github.com/rnpgp/rnp/commit/822838886c6005d5bd1ac8be9ec5679cfa3e5cd0). The original 0.18.1 build with Botan 3.13.0 can report a valid RSA signature as BAD or fail to decrypt a valid message when OpenPGP omits leading zero bytes. Treat any verification failure as unresolved until you recheck the original file and signature with a corrected build. Retain your original keys and ciphertext. This update requires no key migration.
+
+Update only the stable packages you have installed. For example, for the portable package:
+
+~~~powershell
+scoop update
+scoop update rnp
+scoop list rnp
+~~~
+
+For the other layouts, substitute `rnp-np` or `rnp-posix`. Check the **Scoop package version**. Both CLI tools still report upstream `0.18.1`. The earlier release remains available for comparison. Downgrading to it restores the known failures. The PQC channel already contains the upstream change.
+
+The workflow verifies the original upstream source and its signatures before applying the [pinned patch](patches/rnp-0.18.1-82283888.patch). The patch is restricted to the exact stable 0.18.1 source digest. The bucket records the package revision, upstream version, patch commit and SHA-256 separately in provenance. Upstream signatures cover the original source only. The Windows ZIP has a separate GitHub build attestation.
+
 ### RNP layouts and coexistence
 
-All six are Windows x64 packages. The stable variants reuse the **exact same** authenticated release ZIP and SHA-256; no duplicate or modified upstream binary is published. The three preview layouts likewise reuse their own authenticated ZIP and SHA-256. Each package has two distinct native Scoop shims:
+All six are Windows x64 packages. The stable variants reuse the **exact same** authenticated release ZIP and SHA-256; the bucket builds this archive once per revision. The three preview layouts likewise reuse their own authenticated ZIP and SHA-256. Each package has two distinct native Scoop shims:
 
 | Package | Commands | Default key home |
 |---|---|---|
@@ -50,7 +66,7 @@ The portable packages use Scoop persist directories (including custom Scoop root
 
 The NP packages bind their respective LOCALAPPDATA folder when installed using the existing native Scoop shim executable, without a PowerShell or CMD data pipeline. Each creates its empty directory if missing, never copies existing keys, and does not change HOME or other profile environment variables. Reinstall if the Windows profile path changes; uninstall and purge do not remove the external key home. POSIX here means the upstream dot-directory convention, not a Unix binary. The stable POSIX layout binds %USERPROFILE%\.rnp explicitly (rather than depending on HOME resolution in the Windows CLI). It creates an empty directory only if missing. The preview POSIX layout instead binds %USERPROFILE%\.rnp-pqc, never the stable directory. Installation/update/uninstall never migrate or delete either existing dot-directory; intentionally using each layout’s commands can read or modify its own keyring. Do not install it merely to migrate keys automatically.
 
-The manifest change does not replace upstream ZIPs or increment the upstream version. If an older copy of this bucket's rnp or rnp-pqc is already installed, refresh the bucket and force-refresh **each installed package** once:
+Only for a legacy installation with conflicting shims at the **same package version**, force-refresh each affected installed package once:
 
 ~~~powershell
 scoop update
@@ -64,27 +80,29 @@ The reviewed manifest generator is scripts/rnp_layout.py. Publication generates 
 
 ### Actual upgrade and downgrade compatibility gate
 
-Before releasing any new RNP ZIP, the read-only Windows compatibility job downloads the exact previously published ZIP for the **same channel**, checks its committed SHA-256 and GitHub attestation, and checks the new candidate ZIP against its build metadata. It verifies both actual CLI version strings, requires different versions and digests, and uses disposable password-protected keys in a temporary directory (never a user profile).
+Before releasing any new RNP ZIP, the read-only Windows compatibility job downloads the exact previously published ZIP for the **same channel**, checks its committed SHA-256 and GitHub attestation, and checks the new candidate ZIP against its build metadata. It verifies both actual CLI version strings, requires increasing package versions and different ZIP digests, and uses disposable password-protected keys in a temporary directory (never a user profile).
 
 - The predecessor creates the keyring, detached signatures and encrypted binary test messages. The candidate reads the unchanged on-disk keyring, verifies earlier signatures and decrypts earlier ciphertext byte-for-byte; it also signs/encrypts using the existing key.
 - The candidate generates another key with the same tested algorithm in that same home, exercising keyring writes, not an export/import migration. The predecessor is then run against the candidate-written home; it must read both keys, verify/decrypt artifacts made by the candidate, and sign/encrypt using both keys. The candidate must verify and decrypt the post-downgrade artifacts.
 - Stable tests the RSA key profile used by 0.18.1 (and hybrid once the preceding stable build supports PQC); preview tests ML-DSA-65+Ed25519 signing and ML-KEM-768+X25519 encryption. This is representative coverage, not a proof of all OpenPGP packet formats, historical keys, algorithms or configurations. A newer-only algorithm cannot be assumed usable on an old version.
 
+The release gate and the scheduled Windows lifecycle workflow run [RSA regression tests](scripts/rnp_regression.py). They verify 11 [public test signatures](tests/fixtures/rnp/short-signatures.json) from [the original diagnostic](https://github.com/shaoyuer/scoop-crypto/actions/runs/52948800389), then reject every changed message. The historical hash-checked, attested 0.18.1 CLI generates a disposable RSA-2048 key and real ciphertext with both 256-byte and 255-byte encrypted session key values. Failure to obtain both within 4,096 encryptions stops the test. Both must decrypt to the exact original bytes on the tested build, and a corrupted message must fail. The original version serves as a negative control for the backport. Private test keys stay on the temporary runner. Before publishing, a separate Scoop check upgrades the three affected layouts from the installed predecessor using the candidate ZIP in Scoop's cache and checks all six key homes.
+
 The production gate uses default encryption policy, with **no automatic compatibility fallback**. If any operation fails (including disabled legacy algorithms or unsupported formats), publication stops; changing policy requires a reviewed decision. The publish job requires successful source/build/compatibility jobs and an exact strict report matching the workflow run, tested archive digests, versions, profiles and the current published predecessor on main. It records the compatibility report in release provenance; no private keys or plaintext test files are uploaded. Missing or stale reports block publication.
 
-The lifecycle workflow also exercises the actual already published 0.18.1 -> 0.19.0-rc.2 -> 0.18.1 Windows binaries as a **cross-channel diagnostic** with explicit legacy RSA encryption enabled only for the candidate. This diagnostic is not a production gate or authorization to use legacy encryption; it is separate from same-channel default-policy testing and cannot satisfy the publishing evidence contract. The diagnostic is specific to that historical pair; subsequent updates use the per-channel gate.
+When both historical releases are current, the lifecycle workflow exercises the 0.18.1 -> 0.19.0-rc.2 -> 0.18.1 Windows binaries as a **cross-channel diagnostic** with explicit legacy RSA encryption enabled only for the candidate. This diagnostic is not a production gate or authorization to use legacy encryption; it is separate from same-channel default-policy testing and cannot satisfy the publishing evidence contract. The diagnostic is specific to that historical pair; subsequent updates use the per-channel gate.
 
 ## Maintainer workflow
 
 - `track.yml` polls GnuPG and Win32-OpenSSH every six hours.
-- `rnp.yml` polls stable and RC RNP every twelve hours and builds only newly verified sources on a Windows 2022 x64 runner. It uses the Botan backend, pinned vcpkg revision, and explicit PQC configuration for the RC and stable releases >= 0.19.
+- `rnp.yml` polls stable and RC RNP every twelve hours and builds new verified releases or reviewed package revisions on a Windows 2022 x64 runner. It uses the Botan backend, pinned vcpkg revision, and explicit PQC configuration for the RC and stable releases >= 0.19.
 - `sequoia.yml` tracks signed stable Sequoia CLI tags every twelve hours and builds the authenticated workspace using its original Cargo.lock, an explicitly pinned vcpkg revision, and OpenSSL. Both RSA and ML-DSA/ML-KEM round-trip tests must pass before publishing.
 - Every newly verified manifest is published automatically on `main` after the read-only verification job; RNP additionally requires strict cross-version compatibility against the previously published same-channel build. RNP ZIP files and provenance are attached to versioned GitHub Releases. The publishing job checks the GitHub attestation and re-downloads the published ZIP to validate its SHA-256.
 - Workflows are also manually dispatchable. Third-party Actions pin full commit SHAs. Verification/build jobs have read-only repository permissions and do not persist checkout credentials. Publication is separate and does not run upstream binaries.
 - No Scoop `autoupdate` or `checkver` hooks can bypass the validation workflow.
 - Missing signatures, unknown signing keys, changed same-version assets/evidence, rollbacks, unsupported release formats, dependency build failures and invalid signatures fail closed. No existing version is silently overwritten.
 
-Initial seed: `gpg` 2.5.25 was verified locally using the official detached signature and pinned fingerprint. The currently identified RNP targets are 0.18.1 and 0.19.0-rc.2. Their source archives' classical and PQ signatures were checked locally with the separately pinned 0.19.0-rc.1 Botan verifier library. The workflow additionally verifies the library's GitHub attestation before linking it. Windows builds and Authenticode must pass on GitHub Actions before publication.
+Initial seed: `gpg` 2.5.25 was verified locally using the official detached signature and pinned fingerprint. The initial upstream RNP versions were 0.18.1 and 0.19.0-rc.2. Their source archives' classical and PQ signatures were checked locally with the separately pinned 0.19.0-rc.1 Botan verifier library. The workflow additionally verifies the library's GitHub attestation before linking it. Windows builds and Authenticode must pass on GitHub Actions before publication.
 
 ## Trust policy
 

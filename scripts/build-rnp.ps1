@@ -23,6 +23,10 @@ Invoke-Checked tar @('-xf',$src,'-C',$sourceDir)
 $top = @(Get-ChildItem -LiteralPath $sourceDir -Directory)
 if ($top.Count -ne 1 -or !(Test-Path (Join-Path $top[0].FullName CMakeLists.txt))) { throw 'Unexpected source layout' }
 $sourceDir = $top[0].FullName
+$revisionJson = & python (Join-Path $PSScriptRoot 'rnp_revision.py') (Join-Path $InputDir 'source.json') $sourceDir
+if ($LASTEXITCODE -ne 0) { throw 'RNP source revision check or patch failed' }
+$revision = $revisionJson | ConvertFrom-Json
+Write-Host "Building RNP package $($revision.package_version) from verified upstream $($meta.version)"
 $vcpkg = Join-Path $root vcpkg
 Invoke-Checked git @('init',$vcpkg)
 Invoke-Checked git @('-C',$vcpkg,'remote','add','origin','https://github.com/microsoft/vcpkg.git')
@@ -100,11 +104,12 @@ Invoke-Checked $rnp @('--homedir',$testHome,'--notty','--recipient',$uid,'--encr
 Invoke-Checked $rnp @('--homedir',$testHome,'--notty','--password',$pw,'--decrypt','--output',$decrypted,$cipher)
 if ((Get-FileHash $plain).Hash -cne (Get-FileHash $decrypted).Hash) { throw 'Round-trip mismatch' }
 # Keep test keys and all development files out of the redistributed ZIP.
-$zipName = "$($meta.package)-$($meta.version)-windows-x64.zip"
+$zipName = "$($meta.package)-$($revision.package_version)-windows-x64.zip"
 $zip = Join-Path $OutputDir $zipName
 Compress-Archive -Path (Join-Path $pkg '*') -DestinationPath $zip
 $evidence = [ordered]@{
     upstream=$meta
+    package_version=$revision.package_version
     zip_name=$zipName
     sha256=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
     vcpkg_commit=$actual
@@ -112,4 +117,5 @@ $evidence = [ordered]@{
     pqc_enabled=($pqc -eq 'ON')
     smoke_tests=@('rnp --version','rnpkeys --version','key generation','detached sign/verify','public-key encrypt/decrypt')
 }
+if ($revision.PSObject.Properties['backport']) { $evidence['backport'] = $revision.backport }
 ConvertTo-Json -InputObject $evidence -Depth 30 | Set-Content -LiteralPath (Join-Path $OutputDir 'build.json') -Encoding utf8
