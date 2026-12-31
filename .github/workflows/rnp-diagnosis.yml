@@ -5,13 +5,9 @@ on:
 permissions:
   contents: read
 jobs:
-  compare:
+  replay:
     runs-on: windows-2022
-    timeout-minutes: 14
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [direct-fresh, direct-overwrite, shim-fresh, shim-overwrite, original]
+    timeout-minutes: 8
     steps:
       - name: Check out exact workflow commit (SHA-256 aware)
         shell: bash
@@ -27,13 +23,8 @@ jobs:
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - name: Replay unmodified legacy test or run isolated signing checks
+      - name: Check original signatures and changed messages on clean release binaries without Scoop
         shell: pwsh
         env:
-          MODE: ${{ matrix.mode }}
-        run: |
-          if ($env:MODE -eq 'original') {
-            ./tests/test_rnp_scoop_lifecycle.ps1 -Order stable-first
-          } else {
-            ./diagnostics/setup.ps1
-          }
+          GH_TOKEN: ${{ github.token }}
+        run: python diagnostics/replay.py
