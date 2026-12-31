@@ -1,0 +1,8 @@
+{
+  "repository": "https://gitlab.com/sequoia-pgp/sequoia-sq.git",
+  "key_sha256": "375b60f8aaaae134880f80f5df1ad38349049e5e81a022308024aa631ef06f7c",
+  "primary_fingerprint": "8F17777118A33DDA9BA48E62AACB3243630052D9",
+  "signing_fingerprint": "C03FA6411B03AE12576461187223B56678E02528",
+  "signer_evidence": "https://lists.sequoia-pgp.org/hyperkitty/list/devel%40lists.sequoia-pgp.org/thread/SC2ENWK533IA36EWVVEGSCSKNDG2QGNU/",
+  "vcpkg_commit": "f42d0ebb81d16d419c0afc62ebab27867c0b2c61"
+}

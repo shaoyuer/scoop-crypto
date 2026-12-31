@@ -1,0 +1,130 @@
+name: Track and build signed Sequoia PGP for Windows
+on:
+  schedule:
+    - cron: '12 */12 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sequoia.yml'
+      - 'scripts/sequoia.py'
+      - 'scripts/build-sequoia.ps1'
+      - 'trust/sequoia.json'
+      - 'trust/sequoia-release.asc'
+permissions:
+  contents: read
+concurrency:
+  group: crypto-sequoia
+  cancel-in-progress: false
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out exact workflow commit (SHA-256 aware)
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${#GITHUB_SHA}" in
+            64) format=sha256 ;;
+            40) format=sha1 ;;
+            *) echo "Unexpected Git object ID length"; exit 1 ;;
+          esac
+          git init --object-format="$format"
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Verify pinned OpenPGP release tag and source
+        run: python3 scripts/sequoia.py discover work/source
+      - name: Upload authenticated source
+        if: ${{ hashFiles('work/source/source.json') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sequoia-source
+          path: work/source/
+          if-no-files-found: error
+          retention-days: 7
+  build:
+    needs: source
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - name: Check out exact workflow commit (SHA-256 aware)
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${#GITHUB_SHA}" in
+            64) format=sha256 ;;
+            40) format=sha1 ;;
+            *) echo "Unexpected Git object ID length"; exit 1 ;;
+          esac
+          git init --object-format="$format"
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Download verified source
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: sequoia-source
+          merge-multiple: true
+          path: incoming
+      - name: Build and test Sequoia with OpenSSL
+        if: ${{ hashFiles('incoming/source.json') != '' }}
+        shell: pwsh
+        run: ./scripts/build-sequoia.ps1 -InputDir incoming -OutputDir work/output
+      - name: Upload tested binaries
+        if: ${{ hashFiles('work/output/build.json') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sequoia-built
+          path: work/output/
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    concurrency:
+      group: crypto-publish
+      cancel-in-progress: false
+    steps:
+      - name: Check out current main (SHA-256 aware)
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${#GITHUB_SHA}" in
+            64) format=sha256 ;;
+            40) format=sha1 ;;
+            *) echo "Unexpected Git object ID length"; exit 1 ;;
+          esac
+          git init --object-format="$format"
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --depth=1 origin refs/heads/main
+          git checkout --detach FETCH_HEAD
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: sequoia-built
+          merge-multiple: true
+          path: incoming
+      - name: Attest tested ZIP
+        if: ${{ hashFiles('incoming/build.json') != '' }}
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+        with:
+          subject-path: 'incoming/*.zip'
+      - name: Publish only verified build
+        if: ${{ hashFiles('incoming/build.json') != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/sequoia.py publish incoming
+          git add -- bucket provenance
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Publish authenticated Sequoia Windows build'
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:main
