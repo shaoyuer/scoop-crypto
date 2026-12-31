@@ -1,6 +1,6 @@
 {
   "version": "0.19.0-rc.2",
-  "description": "RNP OpenPGP CLI (Windows x64, PQC preview)",
+  "description": "RNP OpenPGP CLI (Windows x64, PQC preview, portable)",
   "homepage": "https://www.rnpgp.org/",
   "license": "BSD-2-Clause",
   "architecture": {
@@ -9,9 +9,25 @@
       "hash": "cd8cf8b410f2297c78206ffd67e9e8d045456999640be39932763c131f386d10"
     }
   },
-  "bin": [
-    "rnp.exe",
-    "rnpkeys.exe"
+  "pre_install": [
+    "if ($global) { throw 'RNP key-management packages must be installed per user, without --global.' }",
+    "New-Item -ItemType Directory -Path (Join-Path $dir 'home') -Force -ErrorAction Stop | Out-Null"
   ],
-  "notes": "Uses the user's normal RNP home. Back up existing keys before migrating. Not a drop-in replacement for every GnuPG command."
+  "persist": "home",
+  "bin": [
+    [
+      "rnp.exe",
+      "rnp-pqc",
+      "--homedir \"$persist_dir\\home\""
+    ],
+    [
+      "rnpkeys.exe",
+      "rnpkeys-pqc",
+      "--homedir \"$persist_dir\\home\""
+    ]
+  ],
+  "notes": [
+    "Default key home: $persist_dir\\home. Ordinary uninstall retains it; uninstall --purge deletes it.",
+    "Existing ~/.rnp is not migrated. Back up keys separately."
+  ]
 }

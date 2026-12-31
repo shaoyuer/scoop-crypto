@@ -11,6 +11,7 @@ on:
       - 'scripts/verify-rnp.c'
       - 'scripts/track.py'
       - 'scripts/publish.py'
+      - 'scripts/rnp_layout.py'
       - 'trust/policy.json'
       - 'trust/rnp-current.asc'
       - 'tests/test_build_rnp.ps1'

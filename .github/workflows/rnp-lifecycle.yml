@@ -1,0 +1,52 @@
+name: RNP Scoop lifecycle
+on:
+  push:
+    paths:
+      - 'bucket/rnp*.json'
+      - 'scripts/rnp_layout.py'
+      - 'scripts/publish.py'
+      - 'tests/test_rnp*'
+      - '.github/workflows/rnp-lifecycle.yml'
+  pull_request:
+    paths:
+      - 'bucket/rnp*.json'
+      - 'scripts/rnp_layout.py'
+      - 'scripts/publish.py'
+      - 'tests/test_rnp*'
+      - '.github/workflows/rnp-lifecycle.yml'
+  schedule:
+    - cron: '17 5 * * 3'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    strategy:
+      fail-fast: false
+      matrix:
+        order: [stable-first, preview-first]
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - name: Check out exact workflow commit (SHA-256 aware)
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${#GITHUB_SHA}" in
+            64) format=sha256 ;;
+            40) format=sha1 ;;
+            *) echo "Unexpected Git object ID length"; exit 1 ;;
+          esac
+          git init --object-format="$format"
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Check manifest generator and provenance
+        shell: pwsh
+        run: python -m unittest discover -s tests -p test_rnp_layout.py -v
+      - name: Exercise actual Windows Scoop lifecycle
+        shell: pwsh
+        env:
+          INSTALL_ORDER: ${{ matrix.order }}
+        run: ./tests/test_rnp_scoop_lifecycle.ps1 -Order $env:INSTALL_ORDER

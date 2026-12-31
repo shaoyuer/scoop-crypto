@@ -8,9 +8,10 @@ import re
 import subprocess
 import tempfile
 import track
+import rnp_layout
 
 ROOT=track.ROOT
-NAMES={"gpg","rnp","rnp-pqc"} | set(track.SSH_PACKAGE_NAMES.values())
+NAMES={"gpg"} | set(rnp_layout.NAMES) | set(track.SSH_PACKAGE_NAMES.values())
 def load(path):
     return json.loads(pathlib.Path(path).read_text(encoding="utf-8-sig"))
 
@@ -21,6 +22,19 @@ def validate(name,manifest,evidence):
     if name not in NAMES or evidence["package"] != name or manifest["version"] != evidence["version"]:
         raise ValueError("Candidate identity mismatch")
     track.version_key(manifest["version"])
+    if name in rnp_layout.NAMES:
+        source = rnp_layout.source_package(name)
+        if manifest != rnp_layout.manifest(name, evidence["version"], evidence["sha256"]):
+            raise ValueError("RNP layout does not match the reviewed manifest generator")
+        if evidence["url"] != rnp_layout.archive_url(name, evidence["version"]):
+            raise ValueError("RNP asset URL does not match layout source")
+        assert track.SHA256.fullmatch(evidence["sha256"])
+        assert evidence["upstream"]["package"] == source
+        assert evidence["upstream"]["version"] == manifest["version"]
+        assert evidence["upstream"]["verification"]["verifier_attestation"] == "verified"
+        assert all(evidence["upstream"]["verification"][k] for k in ("classical", "pq"))
+        assert evidence["smoke_tests"]
+        return
     if name=="gpg":
         assert evidence["verification"]["primary"] in track.POLICY["gnupg"]["primary_fingerprints"]
         assert evidence["verification"]["status"]=="valid"
@@ -46,12 +60,6 @@ def validate(name,manifest,evidence):
             assert evidence["verification"]["api_digest"]=="matched"
             assert evidence["verification"]["authenticode"]
             assert all(f["status"]=="Valid" for f in evidence["verification"]["authenticode"])
-        else:
-            assert arch["url"].startswith("https://github.com/shaoyuer/scoop-crypto/releases/download/")
-            assert evidence["upstream"]["verification"]["verifier_attestation"]=="verified"
-            assert evidence["smoke_tests"]
-            assert evidence["upstream"]["package"]==name
-            assert evidence["upstream"]["version"]==manifest["version"]
     # No generic execution hooks may be inserted by an artifact.
     assert not any(k in manifest for k in ("pre_install","post_install","pre_uninstall","post_uninstall","uninstaller","autoupdate","checkver"))
     if name!="gpg": assert "installer" not in manifest
@@ -92,16 +100,13 @@ def publish_rnp(path):
     url=f"https://github.com/shaoyuer/scoop-crypto/releases/download/{tag}/{zipname}"
     evidence={"package":name,"version":version,"url":url,"sha256":e["sha256"],**e,
               "build_workflow_commit":os.environ["GITHUB_SHA"],"build_run":os.environ["GITHUB_RUN_ID"]}
-    manifest={"version":version,"description":"RNP OpenPGP CLI (Windows x64, "+("PQC preview" if name=="rnp-pqc" else "stable")+")",
-              "homepage":"https://www.rnpgp.org/","license":"BSD-2-Clause",
-              "architecture":{"64bit":{"url":url,"hash":e["sha256"]}},
-              "bin":["rnp.exe","rnpkeys.exe"],
-              "notes":"Uses the user's normal RNP home. Back up existing keys before migrating. Not a drop-in replacement for every GnuPG command."}
-    validate(name,manifest,evidence)
-    # Refuse to overwrite any already-existing release/asset.
-    old_path=ROOT/"bucket"/(name+".json")
-    if old_path.exists() and track.version_key(version)<=track.version_key(load(old_path)["version"]):
-        raise ValueError("Published version already exists; no asset overwrite")
+    layouts = rnp_layout.variants(evidence)
+    # Validate every derived layout before publishing the immutable asset.
+    for package, manifest, variant_evidence in layouts:
+        validate(package, manifest, variant_evidence)
+        old_path=ROOT/"bucket"/(package+".json")
+        if old_path.exists() and track.version_key(version)<=track.version_key(load(old_path)["version"]):
+            raise ValueError("Published layout version already exists; no asset overwrite")
     # Artifact attest was generated before this step. Verify the exact local
     # bytes against this repository and workflow before uploading.
     checked("gh","attestation","verify",str(archive),"--repo","shaoyuer/scoop-crypto",
@@ -120,7 +125,8 @@ def publish_rnp(path):
     with tempfile.TemporaryDirectory() as temp:
         checked("gh","release","download",tag,"--repo","shaoyuer/scoop-crypto","--pattern",zipname,"--dir",temp)
         track.check_hash(track.sha(pathlib.Path(temp)/zipname),e["sha256"])
-    write_candidate(name,manifest,evidence)
+    for package, manifest, variant_evidence in layouts:
+        write_candidate(package, manifest, variant_evidence)
 
 def main():
     p=argparse.ArgumentParser()

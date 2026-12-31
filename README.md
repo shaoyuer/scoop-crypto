@@ -21,13 +21,42 @@ Other packages become available only after the corresponding Actions workflow su
 | `gpg` | Stable | GnuPG FTP release directory, pinned OpenPGP release key, SHA-256 |
 | `openssh` | Preview (same channel and package name as Scoop Main) | Microsoft Win32-OpenSSH official Windows x64 ZIP, API SHA-256 and Authenticode; upstream labels Preview/Beta explicitly, regardless of GitHub prerelease flag |
 | `openssh-stable` | Stable | Same checks, stable-only upstream releases |
-| `rnp` | Stable | Signed source archive, classical and PQ detached signatures, upstream SHA-256, Windows x64 build |
-| `rnp-pqc` | Preview | Same checks, explicit PQC feature enablement and PQC CLI smoke tests |
+| `rnp` | Stable, portable | Signed source archive, classical and PQ detached signatures, upstream SHA-256, Windows x64 build |
+| `rnp-pqc` | Preview, portable | Same checks, explicit PQC feature enablement and PQC CLI smoke tests |
+| `rnp-np` | Stable, non-portable | Same authenticated stable ZIP; Windows local profile home |
+| `rnp-posix` | Stable, upstream home | Same authenticated stable ZIP; upstream `~/.rnp` convention |
 | `sequoia-sq` | Stable | Signed upstream Git tag, SHA-256 of source archive and Cargo.lock, Windows x64 OpenSSL build, classical and PQC smoke tests |
 
 Microsoft may have no recent stable tagged release with a SHA-256 asset digest. The `openssh-stable` package will remain unavailable until the required conditions are met. Preview and stable are never substituted for each other. The former `openssh-preview` manifest was renamed to `openssh` to match Scoop Main's existing package name and preserve `apps/openssh/current` during a source migration. Do not install the former preview name alongside the renamed package, because their shims can conflict. OpenSSH does not install or enable sshd or ssh-agent services. RNP is not a drop-in replacement for all GnuPG CLI operations.
 
 Before migrating an existing installation, inspect `scoop list`, back up the actual GnuPG home and verify `gpgconf --list-dirs homedir`. The GnuPG manifest preserves Scoop's existing package name and `home` persistence; it does not silently copy old AppData keys or revoke anything. Use `scoop install crypto/<package>` for clean installations.
+
+### RNP layouts and coexistence
+
+All four are Windows x64 packages. The stable variants reuse the **exact same** authenticated release ZIP and SHA-256; no duplicate or modified upstream binary is published. The preview uses its own authenticated ZIP. Each package has two distinct native Scoop shims:
+
+| Package | Commands | Default key home |
+|---|---|---|
+| rnp | rnp, rnpkeys | Scoop root / persist / rnp / home |
+| rnp-pqc | rnp-pqc, rnpkeys-pqc | Scoop root / persist / rnp-pqc / home |
+| rnp-np | rnp-np, rnpkeys-np | %LOCALAPPDATA%\RNP |
+| rnp-posix | rnp-posix, rnpkeys-posix | Upstream ~/.rnp |
+
+The portable packages use Scoop persist directories (including custom Scoop roots). Ordinary updates, uninstall and reinstall retain their own data; **scoop uninstall --purge rnp** or the equivalent preview command explicitly deletes that package's persisted home. Back up keys independently before purging, moving a Scoop root or downgrading across incompatible RNP formats. These packages are **per-user only**, not global installations: a shared persist directory is not suitable for private keys.
+
+The non-portable package binds LOCALAPPDATA when installed using the existing native Scoop shim executable, without a PowerShell or CMD data pipeline. It does not change HOME or other profile environment variables. Reinstall if the Windows profile path changes; uninstall and purge do not remove the external key home. POSIX here means the upstream dot-directory convention, not a Unix binary. Its install/update/uninstall never migrate or delete existing ~/.rnp; intentionally using its commands can read or modify that keyring. Do not install it merely to migrate keys automatically.
+
+The manifest change does not replace upstream ZIPs or increment the upstream version. If an older copy of this bucket's rnp or rnp-pqc is already installed, refresh the bucket and force-refresh **each installed package** once:
+
+~~~powershell
+scoop update
+scoop update --force rnp
+scoop update --force rnp-pqc
+~~~
+
+Skip force-refresh for a package that is not installed; install the desired additional layouts using scoop install crypto/rnp-pqc, scoop install crypto/rnp-np or scoop install crypto/rnp-posix. Check with Get-Command rnp, rnpkeys, rnp-pqc, rnpkeys-pqc, rnp-np, rnpkeys-np, rnp-posix, rnpkeys-posix -All. A regular update may not reinstall a same-version manifest. Old raw binary paths bypass the shim defaults; call the named commands, or pass an explicit --homedir. An explicit --homedir deliberately selects a different directory. Do not point the portable or preview tool at a real legacy keyring unless you have independently backed up and verified it.
+
+The reviewed manifest generator is scripts/rnp_layout.py. Publication generates the stable layouts together from the same verified build; arbitrary candidate hooks are rejected. The Windows RNP Scoop lifecycle workflow exercises real Scoop with released ZIPs, synthetic keyrings, both historical shim installation orders, same-version force refresh, manifest-version updates, reset, uninstall/reinstall, and preview-only purge. Its fixture version increment intentionally does not simulate a new upstream cryptographic implementation or guarantee cross-version key format compatibility. No personal keys are needed.
 
 ## Maintainer workflow
 
