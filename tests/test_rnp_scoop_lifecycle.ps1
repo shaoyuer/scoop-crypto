@@ -136,6 +136,8 @@ if ($CandidateDir) {
     $version = $build.package_version
     $archive = Join-Path $CandidateDir $build.zip_name
     Assert-Equal (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant() $build.sha256 'candidate ZIP digest'
+    $expanded = Join-Path $root 'expected'
+    Expand-Archive -LiteralPath $archive -DestinationPath $expanded
     $target = if ($build.upstream.package -eq 'rnp') { @('rnp','rnp-np','rnp-posix') } else { @('rnp-pqc','rnp-pqc-np','rnp-pqc-posix') }
     foreach ($p in $packages) { Write-Fixture $p $manifests[$p] }
     Commit-Fixture 'Authenticated predecessor layouts'
@@ -163,8 +165,12 @@ if ($CandidateDir) {
     Pull-Fixture
     foreach ($p in $target) {
         Invoke-Scoop @('update',$p)
-        $installed = Get-Content -Raw -LiteralPath (Join-Path $env:SCOOP "apps/$p/current/manifest.json") | ConvertFrom-Json
-        Assert-Equal $installed.version $version "$p actual upgrade"
+        if (!(Test-Path -LiteralPath (Join-Path $env:SCOOP "apps/$p/$version") -PathType Container)) { throw "$p upgrade missing" }
+        foreach ($exe in @('rnp.exe','rnpkeys.exe')) {
+            $expected = (Get-FileHash -LiteralPath (Join-Path $expanded $exe)).Hash
+            $actual = (Get-FileHash -LiteralPath (Join-Path $env:SCOOP "apps/$p/current/$exe")).Hash
+            Assert-Equal $actual $expected "$p current/$exe must match candidate"
+        }
         $records[$p].Version = $build.upstream.version
         Test-Aliases $packages
         Test-Keys $packages
