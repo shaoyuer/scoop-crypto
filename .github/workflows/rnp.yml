@@ -1,0 +1,111 @@
+name: Track and build signed RNP for Windows
+on:
+  schedule:
+    - cron: '46 */12 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/rnp.yml'
+permissions:
+  contents: read
+concurrency:
+  group: crypto-rnp
+  cancel-in-progress: false
+jobs:
+  source:
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable, preview]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify source checksum, classical and PQ signatures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ matrix.channel }}
+        run: python3 scripts/track.py rnp --channel "$CHANNEL"
+      - name: Upload authenticated source
+        if: ${{ hashFiles('work/source.json') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: source-${{ matrix.channel }}
+          path: |
+            work/source.tar.gz
+            work/source.json
+          if-no-files-found: error
+          retention-days: 7
+  build:
+    needs: source
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable, preview]
+    runs-on: windows-2022
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Download matching source artifact if present
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: source-${{ matrix.channel }}
+          merge-multiple: true
+          path: incoming
+      - name: Build and smoke test isolated Windows CLI
+        if: ${{ hashFiles('incoming/source.json') != '' }}
+        shell: pwsh
+        run: ./scripts/build-rnp.ps1 -InputDir incoming -OutputDir work/output
+      - name: Upload tested binaries
+        if: ${{ hashFiles('work/output/build.json') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: built-${{ matrix.channel }}
+          path: work/output/
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    concurrency:
+      group: crypto-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: built-*
+          path: incoming
+      - name: Generate build provenance
+        if: ${{ hashFiles('incoming/built-*/*.zip') != '' }}
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: 'incoming/built-*/*.zip'
+      - name: Publish releases and manifests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for d in incoming/built-*; do
+            [ -f "$d/build.json" ] || continue
+            python3 scripts/publish.py rnp "$d"
+            git add -- bucket provenance
+            if ! git diff --cached --quiet; then
+              git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Publish authenticated RNP Windows build'
+              git push origin HEAD:main
+            fi
+          done

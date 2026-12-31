@@ -1,0 +1,14 @@
+{
+  "package": "gpg",
+  "version": "2.5.25",
+  "url": "https://www.gnupg.org/ftp/gcrypt/binary/gnupg-w32-2.5.25_20261209.exe",
+  "sha256": "2924fd01ae92803a8bea9a0ee5ea3b04b92bf099666e8f40de326515872cdc04",
+  "signature_url": "https://www.gnupg.org/ftp/gcrypt/binary/gnupg-w32-2.5.25_20261209.exe.sig",
+  "signature_sha256": "13341cf2329677a4cc3e33158edba855ff0d0e89ed37bbe23433bcb16335bfc8",
+  "verification": {
+    "signer": "6DAA6E64A76D2840571B4902528897B826403ADA",
+    "primary": "6DAA6E64A76D2840571B4902528897B826403ADA",
+    "status": "valid",
+    "status_line": "[GNUPG:] VALIDSIG 6DAA6E64A76D2840571B4902528897B826403ADA 2026-12-09 1796815753 0 4 0 22 10 00 6DAA6E64A76D2840571B4902528897B826403ADA"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "gnupg": {
+    "key_file_sha256": "6f57d0e17fefd2238bd037aebf03efa960641629dd61dd9d47f122a829f6e375",
+    "primary_fingerprints": [
+      "6DAA6E64A76D2840571B4902528897B826403ADA"
+    ],
+    "key_source": "https://gnupg.org/signature_key.html"
+  },
+  "rnp": {
+    "key_file_sha256": "32143475aa8ebf7007f53c62bde1d3b64ad767375ba75630362ccce4b3f6b313",
+    "primary_fingerprint": "23D663C894A197250E9E8A4F0530FAAB6619692940B83980EEED19112E4FF254",
+    "key_source": "https://www.rnpgp.org/openpgp-keys/",
+    "verifier": {
+      "url": "https://github.com/rnpgp/rnp/releases/download/v0.19.0-rc.1/rnp-v0.19.0-rc.1-x86_64-unknown-linux-gnu-botan.tar.gz",
+      "sha256": "6991f39ff36cc81e332fb90d64a6f59b275062133826c5ffce4cb68b44d5b5ed",
+      "source_ref": "refs/tags/v0.19.0-rc.1",
+      "source_digest": "830f16c6535c6590004ad33a180574aed133471c",
+      "signer_workflow": "riboseinc/provenance-release/.github/workflows/release.yml",
+      "signer_digest": "f51a7eaf5fde52950d64ddbd531612e3f980ae20"
+    },
+    "vcpkg_commit": "f42d0ebb81d16d419c0afc62ebab27867c0b2c61"
+  },
+  "openssh": {
+    "signer_common_names": [
+      "Microsoft Corporation",
+      "Microsoft 3rd Party Application Component"
+    ],
+    "signer_organization": "Microsoft Corporation"
+  }
+}

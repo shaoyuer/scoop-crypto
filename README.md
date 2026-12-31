@@ -1,3 +1,53 @@
 # scoop-crypto
 
-A Windows Scoop bucket for authenticated cryptographic tool releases. Initial implementation is in progress; do not use unverified packages.
+A security-first, Windows x64 Scoop bucket owned by `shaoyuer`. It tracks **official** upstream releases and publishes only after explicit verification. It does not store personal SSH, OpenPGP, smart-card or X.509 credentials.
+
+## Install
+
+```powershell
+scoop bucket add crypto https://github.com/shaoyuer/scoop-crypto
+scoop install crypto/gpg
+```
+
+Other packages become available only after the corresponding Actions workflow succeeds; see [Actions](../../actions) and [bucket/](bucket/).
+
+| Package | Channel | Source and verification |
+|---|---|---|
+| `gpg` | Stable | GnuPG FTP release directory, pinned OpenPGP release key, SHA-256 |
+| `openssh` | Stable | Microsoft Win32-OpenSSH official Windows x64 ZIP, API SHA-256 and Authenticode |
+| `openssh-preview` | Preview | Same checks; upstream labels Preview/Beta explicitly, regardless of GitHub prerelease flag |
+| `rnp` | Stable | Signed source archive, classical and PQ detached signatures, upstream SHA-256, Windows x64 build |
+| `rnp-pqc` | Preview | Same checks, explicit PQC feature enablement and PQC CLI smoke tests |
+
+Microsoft may have no recent stable tagged release with a SHA-256 asset digest. The stable OpenSSH package will remain unavailable until the required conditions are met. Preview and stable are never substituted for each other. OpenSSH does not install or enable sshd or ssh-agent services. RNP is not a drop-in replacement for all GnuPG CLI operations.
+
+Before migrating an existing installation, inspect `scoop list`, back up the actual GnuPG home and verify `gpgconf --list-dirs homedir`. The GnuPG manifest preserves Scoop's existing package name and `home` persistence; it does not silently copy old AppData keys or revoke anything. Use `scoop install crypto/<package>` for clean installations.
+
+## Maintainer workflow
+
+- `track.yml` polls GnuPG and Win32-OpenSSH every six hours.
+- `rnp.yml` polls stable and RC RNP every twelve hours and builds only newly verified sources on a Windows 2022 x64 runner. It uses the Botan backend, pinned vcpkg revision, and explicit PQC configuration for the RC and stable releases >= 0.19.
+- Every newly verified manifest is published automatically on `main` after the read-only verification job. RNP ZIP files and provenance are attached to versioned GitHub Releases. The publishing job checks the GitHub attestation and re-downloads the published ZIP to validate its SHA-256.
+- Workflows are also manually dispatchable. Actions pin full commit SHAs. Verification/build jobs have read-only repository permissions and do not persist checkout credentials. Publication is separate and does not run upstream binaries.
+- No Scoop `autoupdate` or `checkver` hooks can bypass the validation workflow.
+- Missing signatures, unknown signing keys, changed same-version assets/evidence, rollbacks, unsupported release formats, dependency build failures and invalid signatures fail closed. No existing version is silently overwritten.
+
+Initial seed: `gpg` 2.5.25 was verified locally using the official detached signature and pinned fingerprint. The currently identified RNP targets are 0.18.1 and 0.19.0-rc.2. Their source archives' classical and PQ signatures were checked locally with the separately pinned 0.19.0-rc.1 Botan verifier library. The workflow additionally verifies the library's GitHub attestation before linking it. Windows builds and Authenticode must pass on GitHub Actions before publication.
+
+## Trust policy
+
+See [trust/policy.json](trust/policy.json). Trust roots were obtained from [GnuPG's release keys](https://gnupg.org/signature_key.html) and [RNP's public release keys](https://www.rnpgp.org/openpgp-keys/), and their fingerprints are pinned. The RNP verifier is a previously published fixed static library, not the candidate under test. Its digest, upstream source revision, reusable signer workflow and GitHub-hosted runner requirement are pinned. The verified classical and PQ signatures must chain to the approved RNP primary fingerprint and use the appropriate algorithm. Any key rotation needs a reviewed policy update; key file changes must be reviewed independently. Revocation/expiry must be re-evaluated when maintaining frozen trust roots.
+
+OpenSSH authenticates all PE executables and libraries using Windows Authenticode's trust provider and specific Microsoft signer identities. The release ZIP's GitHub API SHA-256 covers the remaining files; these files do not independently have an Authenticode guarantee. No service installation script is executed. GitHub's API digest is a consistency check, not a publisher signature.
+
+The workflows produce provenance records, not reproducibility guarantees or security audits. vcpkg port definitions and the vcpkg commit are pinned, but GitHub runner images, system tooling and the vcpkg bootstrap toolchain remain part of the trust boundary. RNP is source-built, tested using disposable keys, and not Authenticode-signed by the bucket owner. Do not treat these binaries as independently audited.
+
+When a version or signature is unexpectedly changed, inspect the Actions log and upstream release before changing policy. If a release already exists after a partial publication, the workflow deliberately refuses to overwrite it; inspect its attestation, metadata and ZIP before manual recovery. For public repositories, GitHub may disable scheduled workflows after prolonged inactivity; check the Actions page.
+
+## Local tests
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+See also [provenance/](provenance/) and the workflow logs. No secrets or user keys are needed.

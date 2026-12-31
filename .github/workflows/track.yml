@@ -1,0 +1,83 @@
+name: Track signed GnuPG and OpenSSH
+on:
+  schedule:
+    - cron: '21 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/track.yml'
+permissions:
+  contents: read
+concurrency:
+  group: crypto-track
+  cancel-in-progress: false
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: gpg
+            package: gpg
+            channel: stable
+            os: ubuntu-24.04
+          - id: openssh
+            package: ssh
+            channel: stable
+            os: windows-2022
+          - id: openssh-preview
+            package: ssh
+            channel: preview
+            os: windows-2022
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Discover and verify upstream
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ matrix.package }}
+          CHANNEL: ${{ matrix.channel }}
+        run: python scripts/track.py "$PACKAGE" --channel "$CHANNEL"
+      - name: Save verified candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: candidate-${{ matrix.id }}
+          path: work/candidate.json
+          if-no-files-found: ignore
+          retention-days: 7
+  publish:
+    needs: verify
+    # A failed verifier produces no candidate. Publish the independent successful channels.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    concurrency:
+      group: crypto-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: candidate-*
+          path: incoming
+      - name: Publish only verified metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in incoming/candidate-*/candidate.json; do
+            [ -f "$f" ] || continue
+            python scripts/publish.py manifest "$f"
+          done
+          git add -- bucket provenance
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Update authenticated GnuPG/OpenSSH manifests'
+          git push origin HEAD:main

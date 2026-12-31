@@ -1,0 +1,19 @@
+{
+  "version": "2.5.25",
+  "description": "GNU Privacy Guard (verified official Windows package).",
+  "homepage": "https://www.gnupg.org/",
+  "license": "GPL-3.0-or-later",
+  "url": "https://www.gnupg.org/ftp/gcrypt/binary/gnupg-w32-2.5.25_20261209.exe#/dl.7z",
+  "hash": "2924fd01ae92803a8bea9a0ee5ea3b04b92bf099666e8f40de326515872cdc04",
+  "installer": {
+    "script": [
+      "Remove-Item (Join-Path $dir '$PLUGINSDIR') -Force -Recurse -ErrorAction SilentlyContinue",
+      "New-Item \"$dir\\bin\\gpgconf.ctl\" -Force | Out-Null",
+      "Copy-Item \"$dir\\bin\\gpg.exe\" \"$dir\\bin\\gpg2.exe\"",
+      "New-Item -ItemType Directory -Path \"$dir\\gnupg\" -Force | Out-Null"
+    ]
+  },
+  "env_add_path": "bin",
+  "persist": "home",
+  "notes": "Before migrating an existing install, back up keys and check gpgconf --list-dirs homedir. This manifest does not copy keys from AppData."
+}
