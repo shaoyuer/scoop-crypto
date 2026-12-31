@@ -1,0 +1,35 @@
+name: Check RSA recipient selection across Windows release builds
+on:
+  push:
+    branches: ['diagnose/recipient-rsa-20261231']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-2022
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        maker: [original, rc2]
+        batch: [1, 2]
+    steps:
+      - name: Check out exact workflow commit (SHA-256 aware)
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${#GITHUB_SHA}" in
+            64) format=sha256 ;;
+            40) format=sha1 ;;
+            *) echo "Unexpected Git object ID length"; exit 1 ;;
+          esac
+          git init --object-format="$format"
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Compare unchanged RSA keyrings with original and corrected binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAKER: ${{ matrix.maker }}
+        run: python diagnostics/recipient.py
