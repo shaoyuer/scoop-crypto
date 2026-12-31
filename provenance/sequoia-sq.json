@@ -1,0 +1,42 @@
+{
+  "package": "sequoia-sq",
+  "version": "1.5.1",
+  "url": "https://github.com/shaoyuer/scoop-crypto/releases/download/sequoia-sq-1.5.1/sequoia-sq-1.5.1-windows-x64.zip",
+  "upstream": {
+    "package": "sequoia-sq",
+    "version": "1.5.1",
+    "repository": "https://gitlab.com/sequoia-pgp/sequoia-sq.git",
+    "tag": "sequoia-sq/v1.5.1",
+    "tag_object": "bea4573386641ef10f277c8a99efc218235114db",
+    "commit": "863e7aec8bbd778b644a12672cff875bcc32a728",
+    "source_sha256": "c6b95b1652b2948ce64a71bdce7897e71a688e08744b4585873697249c53016e",
+    "lock_sha256": "12c87f50a52fc3731f19b31799838308dc58c97623118013475afd4469b78525",
+    "key_sha256": "375b60f8aaaae134880f80f5df1ad38349049e5e81a022308024aa631ef06f7c",
+    "verification": {
+      "status": "valid",
+      "signer": "C03FA6411B03AE12576461187223B56678E02528",
+      "primary": "8F17777118A33DDA9BA48E62AACB3243630052D9",
+      "hash_algorithm_id": "10"
+    },
+    "vcpkg_commit": "f42d0ebb81d16d419c0afc62ebab27867c0b2c61",
+    "openpgp_version": "2.5.0"
+  },
+  "zip_name": "sequoia-sq-1.5.1-windows-x64.zip",
+  "sha256": "e99a9fe8e5a4f2cdf590c408d713a242cc77ee3b4c7e8f92c4e7bcf778fdd7c0",
+  "vcpkg_commit": "f42d0ebb81d16d419c0afc62ebab27867c0b2c61",
+  "lock_sha256": "12c87f50a52fc3731f19b31799838308dc58c97623118013475afd4469b78525",
+  "backend": "openssl",
+  "version_output": "sq 1.5.1\nusing sequoia-openpgp 2.5.0\nwith cryptographic backend OpenSSL 3.5.10",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-pc-windows-msvc\nrelease: 1.100.1\nLLVM version: 23.1.5",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "smoke_tests": [
+    "classic-keygen",
+    "classic-sign-verify",
+    "classic-encrypt-decrypt",
+    "pqc-keygen",
+    "pqc-sign-verify",
+    "pqc-encrypt-decrypt"
+  ],
+  "build_workflow_commit": "2279a8ab763375fa656a17629d155cb22d8cf7e2d2fbb70ee4f729d084299b7e",
+  "build_run": "53042862378"
+}

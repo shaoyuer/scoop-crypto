@@ -1,0 +1,19 @@
+{
+  "version": "1.5.1",
+  "description": "Sequoia PGP sq CLI (Windows x64, OpenSSL PQC)",
+  "homepage": "https://sequoia-pgp.org/",
+  "license": "LGPL-2.0-or-later",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/shaoyuer/scoop-crypto/releases/download/sequoia-sq-1.5.1/sequoia-sq-1.5.1-windows-x64.zip",
+      "hash": "e99a9fe8e5a4f2cdf590c408d713a242cc77ee3b4c7e8f92c4e7bcf778fdd7c0"
+    }
+  },
+  "bin": [
+    [
+      "sq.exe",
+      "sequoia-sq"
+    ]
+  ],
+  "notes": "Use sequoia-sq to avoid a shim conflict with Scoop Main's unrelated sq tool. Uses Sequoia's own default key store."
+}
