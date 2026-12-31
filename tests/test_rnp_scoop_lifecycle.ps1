@@ -130,7 +130,7 @@ foreach ($p in $portable) {
     Write-Fixture $p $old
 }
 Commit-Fixture 'Legacy layout'
-Invoke-Scoop @('bucket','add','lifecycle',$fixture)
+Invoke-Checked git @('clone','--no-hardlinks',$fixture,(Join-Path $env:SCOOP 'buckets/lifecycle'))
 $before = Snapshot $posixHome
 foreach ($p in $portable) { Invoke-Scoop @('install',"lifecycle/$p") }
 Assert-Equal (Snapshot $posixHome) $before 'legacy install leaves existing .rnp intact'
