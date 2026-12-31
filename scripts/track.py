@@ -12,6 +12,7 @@ import tempfile
 import urllib.parse
 import urllib.request
 import zipfile
+import rnp_revision
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 POLICY = json.loads((ROOT / "trust/policy.json").read_text())
@@ -288,9 +289,14 @@ def verified_rnp(out,channel):
     old=ROOT/"provenance"/(name+".json")
     if old.exists():
         prior=json.loads(old.read_text())
-        if version_key(v)<version_key(prior["version"]): raise RuntimeError("Rollback rejected")
-        if v==prior["version"]:
-            if prior["upstream"]!=e: raise RuntimeError("Same-version RNP source/proof changed")
+        version = rnp_revision.package_version(name, v)
+        if rnp_revision.order(version) < rnp_revision.order(prior["version"]):
+            raise RuntimeError("Rollback rejected")
+        if v == prior["upstream"]["version"] and prior["upstream"] != e:
+            raise RuntimeError("Same-version RNP source/proof changed")
+        if version == prior["version"]:
+            if version == rnp_revision.REVISION:
+                rnp_revision.validate_build(prior)
             print(f"{name}: verified source already published")
             return
     json_write(out/"source.json",e)

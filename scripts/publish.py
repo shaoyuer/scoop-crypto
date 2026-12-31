@@ -10,6 +10,7 @@ import tempfile
 import track
 import rnp_layout
 import rnp_compat
+import rnp_revision
 
 ROOT=track.ROOT
 NAMES={"gpg"} | set(rnp_layout.NAMES) | set(track.SSH_PACKAGE_NAMES.values())
@@ -22,7 +23,7 @@ def checked(*args):
 def validate(name,manifest,evidence):
     if name not in NAMES or evidence["package"] != name or manifest["version"] != evidence["version"]:
         raise ValueError("Candidate identity mismatch")
-    track.version_key(manifest["version"])
+    (rnp_revision.order if name in rnp_layout.NAMES else track.version_key)(manifest["version"])
     if name in rnp_layout.NAMES:
         source = rnp_layout.source_package(name)
         if manifest != rnp_layout.manifest(name, evidence["version"], evidence["sha256"]):
@@ -31,7 +32,10 @@ def validate(name,manifest,evidence):
             raise ValueError("RNP asset URL does not match layout source")
         assert track.SHA256.fullmatch(evidence["sha256"])
         assert evidence["upstream"]["package"] == source
-        assert evidence["upstream"]["version"] == manifest["version"]
+        if evidence["upstream"]["version"] != rnp_revision.cli_version(manifest["version"]):
+            raise ValueError("Wrong upstream version")
+        if manifest["version"] == rnp_revision.REVISION:
+            rnp_revision.validate_build(evidence)
         assert evidence["upstream"]["verification"]["verifier_attestation"] == "verified"
         assert all(evidence["upstream"]["verification"][k] for k in ("classical", "pq"))
         assert evidence["smoke_tests"]
@@ -70,7 +74,8 @@ def write_candidate(name,manifest,evidence):
     old_path=ROOT/"bucket"/(name+".json")
     if old_path.exists():
         old=load(old_path); old_e=load(ROOT/"provenance"/(name+".json"))
-        if track.version_key(manifest["version"])<track.version_key(old["version"]): raise ValueError("Rollback rejected")
+        order = rnp_revision.order if name in rnp_layout.NAMES else track.version_key
+        if order(manifest["version"])<order(old["version"]): raise ValueError("Rollback rejected")
         if manifest["version"]==old["version"]:
             if old != manifest or old_e != evidence: raise ValueError("Same version modification rejected")
             print("Already published")
@@ -84,12 +89,13 @@ def publish_manifest(path):
         print("No newer verified release")
         return
     c=load(path)
+    if c["name"] in rnp_layout.NAMES: raise ValueError("RNP requires the binary release gate")
     write_candidate(c["name"],c["manifest"],c["evidence"])
 
 def publish_rnp(path):
-    e=load(path/"build.json"); upstream=e["upstream"]; name=upstream["package"]; version=upstream["version"]
+    e=load(path/"build.json"); upstream=e["upstream"]; name=upstream["package"]; version=rnp_revision.validate_build(e)
     if name not in {"rnp","rnp-pqc"}: raise ValueError("Unexpected RNP package")
-    track.version_key(version)
+    rnp_revision.order(version)
     tag=f"{name}-{version}"
     zipname=f"{name}-{version}-windows-x64.zip"
     if e["zip_name"]!=zipname: raise ValueError("Unexpected archive path")
@@ -104,6 +110,8 @@ def publish_rnp(path):
     # Validate compatibility against the current main, not just the workflow
     # checkout. A concurrent predecessor change invalidates the old report.
     previous = load(ROOT/"provenance"/(name+".json"))
+    if version == rnp_revision.REVISION and (previous["version"] != "0.18.1" or previous["upstream"] != upstream):
+        raise ValueError("Backport requires exactly the previously authenticated source")
     previous_manifest = load(ROOT/"bucket"/(name+".json"))
     validate(name, previous_manifest, previous)
     evidence["compatibility"] = rnp_compat.validate_report(
@@ -114,7 +122,7 @@ def publish_rnp(path):
     for package, manifest, variant_evidence in layouts:
         validate(package, manifest, variant_evidence)
         old_path=ROOT/"bucket"/(package+".json")
-        if old_path.exists() and track.version_key(version)<=track.version_key(load(old_path)["version"]):
+        if old_path.exists() and rnp_revision.order(version)<=rnp_revision.order(load(old_path)["version"]):
             raise ValueError("Published layout version already exists; no asset overwrite")
     # Artifact attest was generated before this step. Verify the exact local
     # bytes against this repository and workflow before uploading.
@@ -128,6 +136,8 @@ def publish_rnp(path):
     args=["gh","release","create",tag,str(archive),str(record),"--repo","shaoyuer/scoop-crypto",
           "--target",os.environ["GITHUB_SHA"],"--title",tag,"--notes",
           "Authenticated upstream source; Windows x64 build. Strict previous-version upgrade/downgrade keyring compatibility passed. See provenance.json and GitHub artifact attestation."]
+    if version == rnp_revision.REVISION:
+        args[-1] += " Scoop revision 1 of upstream 0.18.1 backports rnpgp/rnp@822838886c6005d5bd1ac8be9ec5679cfa3e5cd0 for RSA verification and decryption with Botan 3.13. Both regressions and the Scoop upgrade were tested. CLI version remains 0.18.1."
     if name=="rnp-pqc":args.append("--prerelease")
     checked(*args)
     # Validate published asset digest (download hash), not merely the local ZIP.

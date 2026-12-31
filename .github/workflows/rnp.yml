@@ -13,6 +13,11 @@ on:
       - 'scripts/publish.py'
       - 'scripts/rnp_layout.py'
       - 'scripts/rnp_compat.py'
+      - 'scripts/rnp_revision.py'
+      - 'scripts/rnp_regression.py'
+      - 'patches/rnp-*.patch'
+      - 'tests/fixtures/rnp/**'
+      - 'tests/test_rnp_scoop_lifecycle.ps1'
       - 'tests/test_rnp_compat.py'
       - 'trust/policy.json'
       - 'trust/rnp-current.asc'
@@ -45,6 +50,8 @@ jobs:
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Check release rules and test fixtures
+        run: python3 -m unittest discover -s tests -v
       - name: Verify source checksum, classical and PQ signatures
         env:
           GH_TOKEN: ${{ github.token }}
@@ -143,6 +150,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CHANNEL: ${{ matrix.channel }}
         run: python scripts/rnp_compat.py --channel $env:CHANNEL --candidate candidate --report tested/compatibility.json
+      - name: Upgrade the three installed Scoop layouts to the exact candidate ZIP
+        if: ${{ hashFiles('candidate/build.json') != '' }}
+        shell: pwsh
+        run: ./tests/test_rnp_scoop_lifecycle.ps1 -CandidateDir (Resolve-Path candidate).Path
       - name: Upload strict compatibility evidence
         if: ${{ hashFiles('candidate/build.json') != '' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -152,6 +163,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   publish:
+    if: github.ref == 'refs/heads/main'
     needs: [build, compatibility]
     runs-on: ubuntu-24.04
     timeout-minutes: 25

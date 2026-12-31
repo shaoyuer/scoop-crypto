@@ -11,9 +11,11 @@ import tempfile
 import zipfile
 
 import rnp_layout
+import rnp_revision
+import rnp_regression
 import track
 
-SCHEMA = 1
+SCHEMA = 2
 CHECKS = (
     "old-key-and-artifacts-created",
     "candidate-reads-old-key-and-verifies-decrypts-old-artifacts",
@@ -37,7 +39,7 @@ def sha(path):
 
 
 def identity(package, version, digest):
-    if package not in CHANNELS.values() or not VERSION.fullmatch(version) or not track.SHA256.fullmatch(digest):
+    if package not in CHANNELS.values() or not VERSION.fullmatch(rnp_revision.cli_version(version)) or not track.SHA256.fullmatch(digest):
         raise ValueError("Invalid archive identity")
     return {"package": package, "version": version, "sha256": digest}
 
@@ -68,7 +70,7 @@ def published(package, dest):
 
 def candidate(package, directory):
     e = load(directory / "build.json")
-    i = identity(package, e["upstream"]["version"], e["sha256"])
+    i = identity(package, rnp_revision.validate_build(e), e["sha256"])
     name = f"{package}-{i['version']}-windows-x64.zip"
     if e["upstream"]["package"] != package or e["zip_name"] != name:
         raise ValueError("Candidate archive identity mismatch")
@@ -91,12 +93,13 @@ def validate_report(report, previous, new, run, commit):
     expected_new = identity(new["package"], new["version"], new["sha256"])
     if (expected_old["package"] != expected_new["package"]
             or expected_old["sha256"] == expected_new["sha256"]
-            or track.version_key(expected_new["version"]) <= track.version_key(expected_old["version"])):
+            or rnp_revision.order(expected_new["version"]) <= rnp_revision.order(expected_old["version"])):
         raise ValueError("Not a real forward version transition")
     expected = {
         "schema": SCHEMA, "mode": "strict", "workflow_run": str(run), "workflow_commit": commit,
         "previous": expected_old, "candidate": expected_new,
         "profiles": {p: list(CHECKS) for p in profiles(previous)},
+        "rsa_regression": list(rnp_regression.CHECKS),
     }
     if report != expected:
         raise ValueError("Missing, stale, incomplete or non-strict RNP compatibility evidence")
@@ -114,6 +117,7 @@ def run_cli(exe, home, *args):
 
 
 def check_version(directory, version):
+    version = rnp_revision.cli_version(version)
     for tool in ("rnp.exe", "rnpkeys.exe"):
         out = subprocess.check_output([str(directory / tool), "--version"], stderr=subprocess.STDOUT)
         text = out.decode("utf-8", errors="replace")
@@ -143,7 +147,7 @@ def generate(directory, version, home, uid, profile):
         alg = ["--alg", "ML-DSA-65+ED25519", "--sub-alg", "ML-KEM-768+X25519"]
     else:
         alg = ["--numbits", "2048"]
-        if track.version_key(version) >= track.version_key("0.19.0-rc.1"):
+        if rnp_revision.order(version) >= rnp_revision.order("0.19.0-rc.1"):
             alg += ["--alg", "RSA", "--sub-alg", "RSA"]
     run_cli(directory / "rnpkeys.exe", home, "--password", PASSWORD, "--userid", uid,
             *alg, "--generate-key")
@@ -243,7 +247,7 @@ def main():
             new, new_zip, _ = published("rnp-pqc", root / "preview")
         else:
             new, new_zip = candidate(package, args.candidate)
-        if track.version_key(new["version"]) <= track.version_key(prev["version"]) or prev["sha256"] == new["sha256"]:
+        if rnp_revision.order(new["version"]) <= rnp_revision.order(prev["version"]) or prev["sha256"] == new["sha256"]:
             raise ValueError("Expected two different versions and archive digests")
         old, newer = root / "old binaries", root / "candidate binaries"
         unpack(old_zip, old)
@@ -251,6 +255,12 @@ def main():
         check_version(old, prev["version"])
         check_version(newer, new["version"])
         results = {}
+        if not args.diagnostic:
+            # Use a known RSA-capable generator even when a future CLI no
+            # longer creates legacy ciphertext. Never relax candidate policy.
+            baseline = prev["package"] == "rnp" and prev["version"] == "0.18.1"
+            generator = old if baseline else rnp_regression.reference(root)
+            checks = rnp_regression.regression(generator, newer, root / "regression", baseline)
         for profile in profiles({**prev, "pqc_enabled": enabled}):
             results[profile] = suite(old, newer, prev["version"], new["version"], root / profile,
                                      profile, diagnostic_legacy=args.diagnostic)
@@ -258,6 +268,7 @@ def main():
                   "workflow_run": os.environ["GITHUB_RUN_ID"], "workflow_commit": os.environ["GITHUB_SHA"],
                   "previous": prev, "candidate": new, "profiles": results}
         if not args.diagnostic:
+            report["rsa_regression"] = checks
             validate_report(report, {**prev, "pqc_enabled": enabled}, new,
                             os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_SHA"])
         args.report.parent.mkdir(parents=True, exist_ok=True)

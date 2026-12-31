@@ -5,6 +5,10 @@ on:
       - 'bucket/rnp*.json'
       - 'scripts/rnp_layout.py'
       - 'scripts/rnp_compat.py'
+      - 'scripts/rnp_regression.py'
+      - 'scripts/rnp_revision.py'
+      - 'tests/fixtures/rnp/**'
+      - 'patches/rnp-*.patch'
       - '.github/workflows/rnp.yml'
       - 'scripts/publish.py'
       - 'tests/test_rnp*'
@@ -14,6 +18,10 @@ on:
       - 'bucket/rnp*.json'
       - 'scripts/rnp_layout.py'
       - 'scripts/rnp_compat.py'
+      - 'scripts/rnp_regression.py'
+      - 'scripts/rnp_revision.py'
+      - 'tests/fixtures/rnp/**'
+      - 'patches/rnp-*.patch'
       - '.github/workflows/rnp.yml'
       - 'scripts/publish.py'
       - 'tests/test_rnp*'
@@ -75,6 +83,11 @@ jobs:
       - name: Validate compatibility evidence contract
         shell: pwsh
         run: python -m unittest discover -s tests -p test_rnp_compat.py -v
+      - name: Verify RSA signatures and decryption on released archives
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/rnp_regression.py
       - name: Exercise two genuine released versions (diagnostic only)
         shell: pwsh
         env:

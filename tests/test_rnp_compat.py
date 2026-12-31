@@ -16,6 +16,7 @@ class CompatibilityEvidenceTests(unittest.TestCase):
             "previous": {k: self.old[k] for k in ("package", "version", "sha256")},
             "candidate": self.new.copy(),
             "profiles": {"rsa": list(compat.CHECKS)},
+            "rsa_regression": list(compat.rnp_regression.CHECKS),
         }
 
     def validate(self, report=None, old=None, new=None):
@@ -27,7 +28,7 @@ class CompatibilityEvidenceTests(unittest.TestCase):
         self.assertEqual(self.validate(), self.report)
 
     def test_fail_closed_on_bad_report(self):
-        for key, value in (("mode", "diagnostic"), ("workflow_run", "124"),
+        for key, value in (("rsa_regression", []), ("mode", "diagnostic"), ("workflow_run", "124"),
                            ("workflow_commit", "d" * 64), ("profiles", {}),
                            ("candidate", {**self.new, "sha256": "f" * 64}),
                            ("previous", {**self.report["previous"], "version": "0.18.0"})):
@@ -51,3 +52,28 @@ class CompatibilityEvidenceTests(unittest.TestCase):
     def test_preview_and_pqc_enabled_stable_profiles(self):
         self.assertEqual(compat.profiles({**self.old, "pqc_enabled": True}), ("rsa", "hybrid"))
         self.assertEqual(compat.profiles({**self.old, "package": "rnp-pqc", "pqc_enabled": True}), ("hybrid",))
+
+    def test_revision_has_distinct_digest_and_same_cli_version(self):
+        revised = {**self.new, "version": "0.18.1-1"}
+        self.validate({**self.report, "candidate": revised}, new=revised)
+        self.assertEqual(compat.rnp_revision.cli_version(revised["version"]), "0.18.1")
+        order = compat.rnp_revision.order
+        self.assertLess(order("0.18.1"), order("0.18.1-1"))
+        self.assertLess(order("0.18.1-1"), order("0.18.2"))
+        with self.assertRaises(ValueError):
+            order("0.18.1-2")
+        with self.assertRaises(ValueError):
+            self.validate({**self.report, "candidate": {**revised, "sha256": self.old["sha256"]}},
+                          new={**revised, "sha256": self.old["sha256"]})
+
+    def test_pinned_patch_and_public_samples(self):
+        rev = compat.rnp_revision
+        self.assertEqual(compat.sha(compat.track.ROOT / rev.PATCH["file"]), rev.PATCH["sha256"])
+        self.assertEqual(len(list(compat.rnp_regression.samples())), 11)
+        upstream = {"package":"rnp", "version":"0.18.1", "source":{"sha256":rev.PATCH["source_sha256"]}}
+        build = {"upstream":upstream, "package_version":"0.18.1-1", "backport":rev.PATCH}
+        self.assertEqual(rev.validate_build(build), rev.REVISION)
+        for change in ({"backport":None}, {"package_version":"0.18.1"},
+                       {"upstream":{**upstream,"version":"0.18.2"}, "package_version":"0.18.2"}):
+            with self.assertRaises(ValueError):
+                rev.validate_build({**build, **change})

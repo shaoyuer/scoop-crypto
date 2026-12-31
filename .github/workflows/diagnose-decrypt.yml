@@ -1,4 +1,4 @@
-name: Reproduce short RSA decryption on signed release archives
+name: Check Scoop revision handling on historical ZIP (no release)
 on:
   push:
     branches: ['fix/rnp-stable-0181-1']
@@ -23,7 +23,18 @@ jobs:
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - name: Verify both historical cases on original and preview
+      - name: Check Windows PowerShell setup and same-CLI revision handling using an old ZIP
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python scripts/rnp_regression.py
+        shell: pwsh
+        run: |
+          ./tests/test_build_rnp.ps1
+          python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { throw 'test failure' }
+          python -c "import sys,pathlib;sys.path.insert(0,'scripts');import rnp_compat as c; c.published('rnp',pathlib.Path('mock'))"
+          if ($LASTEXITCODE -ne 0) { throw 'download failed' }
+          $m = Get-Content -Raw provenance/rnp.json | ConvertFrom-Json -AsHashtable
+          $m.package_version = '0.18.1-1'
+          $m.zip_name = (Rename-Item -LiteralPath (Join-Path mock $m.zip_name) -NewName 'rnp-0.18.1-1-windows-x64.zip' -PassThru).Name
+          $m | ConvertTo-Json -Depth 20 | Set-Content mock/build.json
+          ./tests/test_rnp_scoop_lifecycle.ps1 -CandidateDir (Resolve-Path mock).Path

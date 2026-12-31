@@ -115,11 +115,32 @@ def regression(generator, binary, root, reproduce=False):
     return list(CHECKS)
 
 
+def reference(root):
+    """Isolate the immutable original archive used to produce historical packets."""
+    import rnp_compat as compat
+    archive = 'rnp-0.18.1-windows-x64.zip'
+    repo = 'shaoyuer/scoop-crypto'
+    subprocess.run(['gh', 'release', 'download', 'rnp-0.18.1', '--repo', repo,
+                    '--pattern', archive, '--dir', root], check=True)
+    path = root/archive
+    if compat.sha(path) != 'a87e8ef19007a58f07b88494dff96c4edf8b08e005b1de19ac7f289528564a95':
+        raise ValueError('Original ZIP changed')
+    subprocess.run(['gh', 'attestation', 'verify', path, '--repo', repo,
+                    '--source-digest', '222f3faf7e88905f258e8d08ef10d0db8247ef9978b4ebcf99a43f4d02fc8914',
+                    '--signer-workflow', repo+'/.github/workflows/rnp.yml',
+                    '--deny-self-hosted-runners'], check=True)
+    compat.unpack(path, root/'generator')
+    return root/'generator'
+
+
 if __name__ == '__main__':
     import rnp_compat as compat
     with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as temp:
         root = Path(temp)
-        for package in ('rnp','rnp-pqc'):
+        original = reference(root)
+        for package in ('rnp', 'rnp-pqc'):
             identity, archive, _ = compat.published(package, root/'archives')
+            if identity['version'] == '0.18.1':
+                continue  # Known-broken reference is exercised against the preview.
             compat.unpack(archive, root/package)
-        regression(root/'rnp', root/'rnp-pqc', root, True)
+            regression(original, root/package, root/(package+' tests'), True)
