@@ -7,12 +7,14 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+import rnp_key_state
+
 FIXTURES = Path(__file__).resolve().parents[1] / 'tests/fixtures/rnp/short-signatures.json'
 FIXTURE_SHA = 'f38e2ca5ee00d7dd07c67ec9db8c5026d0d4348f3b0a4c216c690a617c1db6e9'
 KEY_FIXTURES = FIXTURES.with_name('key-signatures.json')
 KEY_SHA = 'bb3aab77b57fc34539d9c5cbe8bbc4e7a575827ab5e91b2e4d4f0bcd419a9c4f'
 KEY_CASES = ('subkey_binding', 'uid_certification')
-REQUIRED = dict.fromkeys(('detached_signature', 'rsa_decryption', *KEY_CASES), 'passed')
+REQUIRED = dict.fromkeys(('detached_signature', 'rsa_decryption', *KEY_CASES, *rnp_key_state.CASES), 'passed')
 PW = 'disposable-regression-only'
 
 
@@ -132,6 +134,7 @@ def regression(generator, binary, root, *, package, reproduce=False):
         key_signature(generator, root/'original'/case, case, row, broken=True, encrypt=True)
         key_signature(binary, root/'candidate'/case, case, row, broken=False, encrypt=package == 'rnp')
         passed[case] = 'passed'
+    passed.update(rnp_key_state.run(cli, generator, binary, root/'key state'))
     if reproduce:
         signatures(generator, root/'original', broken=True)
     signatures(binary, root/'candidate')

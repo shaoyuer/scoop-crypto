@@ -39,6 +39,8 @@ The three stable packages (`rnp`, `rnp-np`, `rnp-posix`) use Scoop revision **0.
 
 The [same issue](https://github.com/shaoyuer/scoop-crypto/actions/runs/52962703458) can make a valid encryption subkey appear `[INVALID]` and cause `Failed to add recipient`. A valid user ID (UID) can also appear `[INVALID]` even when encryption succeeds. Check the primary fingerprint, UID and subkey status with the matching `rnpkeys` command on a corrected build. Other causes of these errors remain possible.
 
+The [key lifecycle comparison](https://github.com/shaoyuer/scoop-crypto/actions/runs/53045832710/job/164256102698) also found that the original build can report a successful import while missing a primary key, subkey or UID revocation, or retaining a previous expiration date. After upgrading, reopen the same keyring and check the relevant fingerprint, UID, revocation status and dates. The corrected build recognized all 14 tested updates in keyrings written by the original build without reimporting them.
+
 Update only the stable packages you have installed. For example, for the portable package:
 
 ~~~powershell
@@ -90,9 +92,9 @@ Before releasing any new RNP ZIP, the read-only Windows compatibility job downlo
 - The candidate generates another key with the same tested algorithm in that same home, exercising keyring writes, not an export/import migration. The predecessor is then run against the candidate-written home; it must read both keys, verify/decrypt artifacts made by the candidate, and sign/encrypt using both keys. The candidate must verify and decrypt the post-downgrade artifacts.
 - Stable tests the RSA key profile used by 0.18.1 (and hybrid once the preceding stable build supports PQC); preview tests ML-DSA-65+Ed25519 signing and ML-KEM-768+X25519 encryption. This is representative coverage, not a proof of all OpenPGP packet formats, historical keys, algorithms or configurations. A newer-only algorithm cannot be assumed usable on an old version.
 
-#### Four required RSA regressions
+#### Nine required RSA regressions
 
-Both the [Windows release gate](.github/workflows/rnp.yml) and [weekly lifecycle checks](.github/workflows/rnp-lifecycle.yml) run the [same suite](scripts/rnp_regression.py) for stable and preview. Each candidate must pass **all four**. The publisher checks the four named results in the strict schema 3 report. A missing, skipped or failed check, an older report or a diagnostic run cannot authorize publication.
+Both the [Windows release gate](.github/workflows/rnp.yml) and [weekly lifecycle checks](.github/workflows/rnp-lifecycle.yml) run the [same suite](scripts/rnp_regression.py) for stable and preview. Each candidate must pass **all nine**. The publisher requires a strict schema 4 report with a separate passing result for every row below. A missing, skipped or failed check, an older report or a diagnostic run cannot authorize publication.
 
 | Case | Required result |
 | --- | --- |
@@ -100,8 +102,17 @@ Both the [Windows release gate](.github/workflows/rnp.yml) and [weekly lifecycle
 | RSA decryption | Decrypt both 256-byte and 255-byte RSA encrypted session key values to the exact original plaintext. Reject a damaged message. Failure to generate both lengths within 4,096 encryptions stops the test. |
 | Subkey binding (`0x18`) | Accept a 255-byte binding signature with a 256-byte UID certification. The expected encryption subkey must be valid and marked `[E]`. On stable, encryption by UID and by primary key ID must both address that subkey in the encrypted session key packet. |
 | UID self-certification (`0x13`) | Accept a 255-byte positive certification with a 256-byte binding signature. The UID must match exactly and the primary key must retain `[SC]`. Encryption success alone cannot establish UID validity. |
+| Primary key revocation (`0x20`) | Mark the primary key `[REVOKED]` and its encryption subkey `[INVALID]`. |
+| Subkey revocation (`0x28`) | Mark only the targeted subkey `[REVOKED]`. Keep the primary key and UID valid. |
+| UID revocation (`0x30`) | Mark only the secondary UID `[REVOKED]`. Keep the first UID and both keys valid. |
+| Primary key renewal (`0x13`) | Move the primary expiration from 2029-01-01 to 2031-01-01. Preserve the UID, key usage flags and subkey expiration. |
+| Subkey renewal (`0x18`) | Move the subkey expiration from 2029-01-01 to 2031-01-01. Preserve the encryption flag and primary expiration. |
 
 The two [public-only certificates](tests/fixtures/rnp/key-signatures.json) were generated with disposable RSA-2048 keys using PGPy and checked with GnuPG. Each has one short signature. Tests check the pinned fixture digest, both full fingerprints, the UID, key usage flags and absence of `[INVALID]` in isolated keyrings. The original hash-checked, attested 0.18.1 CLI must reproduce the corresponding invalid subkey or UID and the subkey case must reproduce the recipient error. Preview verifies both certificates without enabling legacy RSA encryption. The original CLI also generates disposable ciphertext for the decryption test. Private test keys stay out of the repository and uploaded artifacts.
+
+The [five lifecycle checks](scripts/rnp_key_state.py) use a [hash-pinned set of public certificates](tests/fixtures/rnp/key-lifecycle.json) verified with GnuPG. The 14 updates cover both 256-byte controls and 255-byte RSA signatures. Each renewal is tested with both signatures present and with only the latest one. Only these fixture checks set the RNP clock to 2027-01-01 UTC so the test dates remain meaningful.
+
+For every update the tested CLI must read the standalone certificate, import it into an existing keyring and show the correct state in a new process. The original 0.18.1 control must recognize full-length updates and reproduce stale metadata on short ones. The tested CLI must then reopen the original build's updated keyring and recognize the change without a second import. Each comparison checks both full fingerprints, all UIDs, usage flags, expiration dates and revocation status.
 
 Before publishing, a separate Scoop check upgrades the three affected layouts from the installed predecessor using the candidate ZIP in Scoop's cache and checks all six key homes.
 

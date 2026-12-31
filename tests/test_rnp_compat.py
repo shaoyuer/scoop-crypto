@@ -5,6 +5,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "scripts"))
 import rnp_compat as compat
+import rnp_key_state as state
 
 
 class CompatibilityEvidenceTests(unittest.TestCase):
@@ -17,7 +18,9 @@ class CompatibilityEvidenceTests(unittest.TestCase):
             "candidate": self.new.copy(),
             "profiles": {"rsa": list(compat.CHECKS)},
             "rsa_regression": dict.fromkeys(("detached_signature", "rsa_decryption",
-                                             "subkey_binding", "uid_certification"), "passed"),
+                                             "subkey_binding", "uid_certification",
+                                             "primary_revocation", "subkey_revocation", "uid_revocation",
+                                             "primary_renewal", "subkey_renewal"), "passed"),
         }
 
     def validate(self, report=None, old=None, new=None):
@@ -28,7 +31,7 @@ class CompatibilityEvidenceTests(unittest.TestCase):
     def test_complete_strict_report_accepted(self):
         self.assertEqual(self.validate(), self.report)
 
-    def test_all_four_regressions_required_on_both_channels(self):
+    def test_all_nine_regressions_required_on_both_channels(self):
         for package, profile in (("rnp", "rsa"), ("rnp-pqc", "hybrid")):
             old = {**self.old, "package": package, "pqc_enabled": package == "rnp-pqc"}
             new = {**self.new, "package": package}
@@ -47,7 +50,7 @@ class CompatibilityEvidenceTests(unittest.TestCase):
                             self.validate(bad, old, new)
 
     def test_fail_closed_on_bad_report(self):
-        for key, value in (("schema", 2), ("rsa_regression", []), ("mode", "diagnostic"), ("workflow_run", "124"),
+        for key, value in (("schema", 3), ("schema", 2), ("rsa_regression", []), ("mode", "diagnostic"), ("workflow_run", "124"),
                            ("workflow_commit", "d" * 64), ("profiles", {}),
                            ("candidate", {**self.new, "sha256": "f" * 64}),
                            ("previous", {**self.report["previous"], "version": "0.18.0"})):
@@ -104,6 +107,23 @@ class CompatibilityEvidenceTests(unittest.TestCase):
             regression.check_listing(bad, row, case, broken=True)
             with self.assertRaises(ValueError):
                 regression.check_listing(good, row, case, broken=True)
+
+    def test_lifecycle_state_must_change_on_the_right_object(self):
+        self.assertEqual(len(state.samples()), 16)
+        self.assertEqual(len(state.CASES), 5)
+        for case in state.CASES:
+            before = "\n".join(state.expected(case, False))
+            after = "\n".join(state.expected(case, True))
+            with self.subTest(case=case):
+                state.check_listing(after, case, True, "correct")
+                for bad in (before, after.replace(state.SUBKEY, "0" * 40),
+                            after.replace("key@example.invalid", "other@example.invalid"),
+                            after.replace("uid RNP Lifecycle", "uid [INVALID] RNP Lifecycle"),
+                            after + "\nuid unexpected"):
+                    with self.assertRaises(ValueError):
+                        state.check_listing(bad, case, True, "stale or wrong object")
+                with self.assertRaises(ValueError):
+                    state.check_listing(after, case, False, "negative control")
 
     def test_pinned_patch_and_public_samples(self):
         rev = compat.rnp_revision

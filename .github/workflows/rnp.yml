@@ -15,6 +15,7 @@ on:
       - 'scripts/rnp_compat.py'
       - 'scripts/rnp_revision.py'
       - 'scripts/rnp_regression.py'
+      - 'scripts/rnp_key_state.py'
       - 'patches/rnp-*.patch'
       - 'tests/fixtures/rnp/**'
       - 'tests/test_rnp_scoop_lifecycle.ps1'
@@ -143,7 +144,7 @@ jobs:
           pattern: built-${{ matrix.channel }}
           merge-multiple: true
           path: candidate
-      - name: Require all four RSA regressions and verify upgrade and downgrade
+      - name: Require all nine RSA regressions and verify upgrade and downgrade
         if: ${{ hashFiles('candidate/build.json') != '' }}
         shell: pwsh
         env:
