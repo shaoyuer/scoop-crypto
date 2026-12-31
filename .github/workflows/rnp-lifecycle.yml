@@ -95,7 +95,7 @@ jobs:
         run: |
           $stable = (Get-Content -Raw provenance/rnp.json | ConvertFrom-Json).version
           $preview = (Get-Content -Raw provenance/rnp-pqc.json | ConvertFrom-Json).version
-          if ($stable -ne '0.18.1' -or $preview -ne '0.19.0-rc.2') {
+          if ($stable -notin @('0.18.1', '0.18.1-1') -or $preview -ne '0.19.0-rc.2') {
             Write-Host 'The original cross-channel diagnostic pair has changed. Strict same-channel publication tests are authoritative.'
             exit 0
           }

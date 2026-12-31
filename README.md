@@ -47,6 +47,8 @@ scoop list rnp
 
 For the other layouts, substitute `rnp-np` or `rnp-posix`. Check the **Scoop package version**. Both CLI tools still report upstream `0.18.1`. The earlier release remains available for comparison. Downgrading to it restores the known failures. The PQC channel already contains the upstream change.
 
+[Windows release checks for 0.18.1-1](https://github.com/shaoyuer/scoop-crypto/actions/runs/52953213585/job/163957727867) replayed all 11 signatures and tested both ciphertext lengths against the original and rebuilt executables. The corrected build accepted all valid inputs and rejected the altered messages. The same job checked upgrade and downgrade compatibility, then installed the candidate via Scoop and matched both installed executable hashes against the ZIP for each stable layout.
+
 The workflow verifies the original upstream source and its signatures before applying the [pinned patch](patches/rnp-0.18.1-82283888.patch). The patch is restricted to the exact stable 0.18.1 source digest. The bucket records the package revision, upstream version, patch commit and SHA-256 separately in provenance. Upstream signatures cover the original source only. The Windows ZIP has a separate GitHub build attestation.
 
 ### RNP layouts and coexistence
@@ -90,7 +92,7 @@ The release gate and the scheduled Windows lifecycle workflow run [RSA regressio
 
 The production gate uses default encryption policy, with **no automatic compatibility fallback**. If any operation fails (including disabled legacy algorithms or unsupported formats), publication stops; changing policy requires a reviewed decision. The publish job requires successful source/build/compatibility jobs and an exact strict report matching the workflow run, tested archive digests, versions, profiles and the current published predecessor on main. It records the compatibility report in release provenance; no private keys or plaintext test files are uploaded. Missing or stale reports block publication.
 
-When both historical releases are current, the lifecycle workflow exercises the 0.18.1 -> 0.19.0-rc.2 -> 0.18.1 Windows binaries as a **cross-channel diagnostic** with explicit legacy RSA encryption enabled only for the candidate. This diagnostic is not a production gate or authorization to use legacy encryption; it is separate from same-channel default-policy testing and cannot satisfy the publishing evidence contract. The diagnostic is specific to that historical pair; subsequent updates use the per-channel gate.
+While these upstream versions are current, the lifecycle workflow exercises the stable 0.18.1 (including Scoop revision 1) -> 0.19.0-rc.2 -> stable Windows binaries as a **cross-channel diagnostic** with explicit legacy RSA encryption enabled only for the candidate. This diagnostic is not a production gate or authorization to use legacy encryption; it is separate from same-channel default-policy testing and cannot satisfy the publishing evidence contract. The diagnostic is specific to that historical pair; subsequent updates use the per-channel gate.
 
 ## Maintainer workflow
 
