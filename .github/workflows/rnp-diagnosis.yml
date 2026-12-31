@@ -1,0 +1,39 @@
+name: RNP Windows detached signature diagnosis
+on:
+  push:
+    branches: ['diagnose/rnp-0181-signature-20261231']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-2022
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [direct-fresh, direct-overwrite, shim-fresh, shim-overwrite, original]
+    steps:
+      - name: Check out exact workflow commit (SHA-256 aware)
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${#GITHUB_SHA}" in
+            64) format=sha256 ;;
+            40) format=sha1 ;;
+            *) echo "Unexpected Git object ID length"; exit 1 ;;
+          esac
+          git init --object-format="$format"
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Replay unmodified legacy test or run isolated signing checks
+        shell: pwsh
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          if ($env:MODE -eq 'original') {
+            ./tests/test_rnp_scoop_lifecycle.ps1 -Order stable-first
+          } else {
+            ./diagnostics/setup.ps1
+          }
