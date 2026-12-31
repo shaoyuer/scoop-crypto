@@ -15,7 +15,9 @@ gpghome=root/'gpg-test'
 gpghome.mkdir()
 gpg=[shutil.which('gpg.exe'),'--batch','--homedir',gpghome]
 def command(args, check=True):
-    p=subprocess.run(list(map(str,args)),capture_output=True,timeout=30)
+    if args[0]==gpg[0]:
+        args=[a.relative_to(root).as_posix() if isinstance(a,Path) else a for a in args]
+    p=subprocess.run(list(map(str,args)),capture_output=True,timeout=30,cwd=root)
     out=(p.stdout+p.stderr).decode('utf8','replace')
     if check and p.returncode: raise RuntimeError(out)
     return p.returncode, out
@@ -23,11 +25,12 @@ def digest(b):return hashlib.sha256(b).hexdigest()
 def b64(b):return base64.b64encode(b).decode()
 def check(reader, sig):
     return command(reader+['--notty','--verify',sig],False)
+print(command(direct+['--version'])[1][:160],flush=True)
 print(mode, command(direct+['--version'])[1].splitlines()[0],command(rc+['--version'])[1].splitlines()[0],command(gpg+['--version'])[1].splitlines()[0],flush=True)
 pub=root/'ci-public.asc'
 command([app/'rnpkeys.exe','--homedir',home,'--notty','--export-key','--output',pub,uid])
 assert b'BEGIN PGP PUBLIC KEY BLOCK' in pub.read_bytes()
-command(gpg+['--import',pub])
+command(gpg+['--no-autostart','--import',pub])
 bad=0
 sizes=collections.Counter()
 checked=0
