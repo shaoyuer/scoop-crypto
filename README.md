@@ -37,6 +37,8 @@ Before migrating an existing installation, inspect `scoop list`, back up the act
 
 The three stable packages (`rnp`, `rnp-np`, `rnp-posix`) use Scoop revision **0.18.1-1** for the [upstream RSA fix](https://github.com/rnpgp/rnp/commit/822838886c6005d5bd1ac8be9ec5679cfa3e5cd0). The original 0.18.1 build with Botan 3.13.0 can report a valid RSA signature as BAD or fail to decrypt a valid message when OpenPGP omits leading zero bytes. Treat any verification failure as unresolved until you recheck the original file and signature with a corrected build. Retain your original keys and ciphertext. This update requires no key migration.
 
+The [same issue](https://github.com/shaoyuer/scoop-crypto/actions/runs/52962703458) can make a valid encryption subkey appear `[INVALID]` and cause `Failed to add recipient`. A valid user ID (UID) can also appear `[INVALID]` even when encryption succeeds. Check the primary fingerprint, UID and subkey status with the matching `rnpkeys` command on a corrected build. Other causes of these errors remain possible.
+
 Update only the stable packages you have installed. For example, for the portable package:
 
 ~~~powershell
@@ -88,7 +90,20 @@ Before releasing any new RNP ZIP, the read-only Windows compatibility job downlo
 - The candidate generates another key with the same tested algorithm in that same home, exercising keyring writes, not an export/import migration. The predecessor is then run against the candidate-written home; it must read both keys, verify/decrypt artifacts made by the candidate, and sign/encrypt using both keys. The candidate must verify and decrypt the post-downgrade artifacts.
 - Stable tests the RSA key profile used by 0.18.1 (and hybrid once the preceding stable build supports PQC); preview tests ML-DSA-65+Ed25519 signing and ML-KEM-768+X25519 encryption. This is representative coverage, not a proof of all OpenPGP packet formats, historical keys, algorithms or configurations. A newer-only algorithm cannot be assumed usable on an old version.
 
-The release gate and the scheduled Windows lifecycle workflow run [RSA regression tests](scripts/rnp_regression.py). They verify 11 [public test signatures](tests/fixtures/rnp/short-signatures.json) from [the original diagnostic](https://github.com/shaoyuer/scoop-crypto/actions/runs/52948800389), then reject every changed message. The historical hash-checked, attested 0.18.1 CLI generates a disposable RSA-2048 key and real ciphertext with both 256-byte and 255-byte encrypted session key values. Failure to obtain both within 4,096 encryptions stops the test. Both must decrypt to the exact original bytes on the tested build, and a corrupted message must fail. The original version serves as a negative control for the backport. Private test keys stay on the temporary runner. Before publishing, a separate Scoop check upgrades the three affected layouts from the installed predecessor using the candidate ZIP in Scoop's cache and checks all six key homes.
+#### Four required RSA regressions
+
+Both the [Windows release gate](.github/workflows/rnp.yml) and [weekly lifecycle checks](.github/workflows/rnp-lifecycle.yml) run the [same suite](scripts/rnp_regression.py) for stable and preview. Each candidate must pass **all four**. The publisher checks the four named results in the strict schema 3 report. A missing, skipped or failed check, an older report or a diagnostic run cannot authorize publication.
+
+| Case | Required result |
+| --- | --- |
+| Detached signatures | Verify all 11 [public test signatures](tests/fixtures/rnp/short-signatures.json) from the [original diagnostic](https://github.com/shaoyuer/scoop-crypto/actions/runs/52948800389). Reject each modified message. |
+| RSA decryption | Decrypt both 256-byte and 255-byte RSA encrypted session key values to the exact original plaintext. Reject a damaged message. Failure to generate both lengths within 4,096 encryptions stops the test. |
+| Subkey binding (`0x18`) | Accept a 255-byte binding signature with a 256-byte UID certification. The expected encryption subkey must be valid and marked `[E]`. On stable, encryption by UID and by primary key ID must both address that subkey in the encrypted session key packet. |
+| UID self-certification (`0x13`) | Accept a 255-byte positive certification with a 256-byte binding signature. The UID must match exactly and the primary key must retain `[SC]`. Encryption success alone cannot establish UID validity. |
+
+The two [public-only certificates](tests/fixtures/rnp/key-signatures.json) were generated with disposable RSA-2048 keys using PGPy and checked with GnuPG. Each has one short signature. Tests check the pinned fixture digest, both full fingerprints, the UID, key usage flags and absence of `[INVALID]` in isolated keyrings. The original hash-checked, attested 0.18.1 CLI must reproduce the corresponding invalid subkey or UID and the subkey case must reproduce the recipient error. Preview verifies both certificates without enabling legacy RSA encryption. The original CLI also generates disposable ciphertext for the decryption test. Private test keys stay out of the repository and uploaded artifacts.
+
+Before publishing, a separate Scoop check upgrades the three affected layouts from the installed predecessor using the candidate ZIP in Scoop's cache and checks all six key homes.
 
 The production gate uses default encryption policy, with **no automatic compatibility fallback**. If any operation fails (including disabled legacy algorithms or unsupported formats), publication stops; changing policy requires a reviewed decision. The publish job requires successful source/build/compatibility jobs and an exact strict report matching the workflow run, tested archive digests, versions, profiles and the current published predecessor on main. It records the compatibility report in release provenance; no private keys or plaintext test files are uploaded. Missing or stale reports block publication.
 

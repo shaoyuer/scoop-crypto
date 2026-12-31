@@ -16,7 +16,8 @@ class CompatibilityEvidenceTests(unittest.TestCase):
             "previous": {k: self.old[k] for k in ("package", "version", "sha256")},
             "candidate": self.new.copy(),
             "profiles": {"rsa": list(compat.CHECKS)},
-            "rsa_regression": list(compat.rnp_regression.CHECKS),
+            "rsa_regression": dict.fromkeys(("detached_signature", "rsa_decryption",
+                                             "subkey_binding", "uid_certification"), "passed"),
         }
 
     def validate(self, report=None, old=None, new=None):
@@ -27,8 +28,26 @@ class CompatibilityEvidenceTests(unittest.TestCase):
     def test_complete_strict_report_accepted(self):
         self.assertEqual(self.validate(), self.report)
 
+    def test_all_four_regressions_required_on_both_channels(self):
+        for package, profile in (("rnp", "rsa"), ("rnp-pqc", "hybrid")):
+            old = {**self.old, "package": package, "pqc_enabled": package == "rnp-pqc"}
+            new = {**self.new, "package": package}
+            report = {**self.report, "profiles": {profile: list(compat.CHECKS)},
+                      "previous": {**self.report["previous"], "package": package}, "candidate": new}
+            self.validate(report, old, new)
+            for case in report["rsa_regression"]:
+                for status in (None, "failed", "skipped"):
+                    with self.subTest(package=package, case=case, status=status):
+                        bad = copy.deepcopy(report)
+                        if status is None:
+                            del bad["rsa_regression"][case]
+                        else:
+                            bad["rsa_regression"][case] = status
+                        with self.assertRaises(ValueError):
+                            self.validate(bad, old, new)
+
     def test_fail_closed_on_bad_report(self):
-        for key, value in (("rsa_regression", []), ("mode", "diagnostic"), ("workflow_run", "124"),
+        for key, value in (("schema", 2), ("rsa_regression", []), ("mode", "diagnostic"), ("workflow_run", "124"),
                            ("workflow_commit", "d" * 64), ("profiles", {}),
                            ("candidate", {**self.new, "sha256": "f" * 64}),
                            ("previous", {**self.report["previous"], "version": "0.18.0"})):
@@ -65,6 +84,26 @@ class CompatibilityEvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.validate({**self.report, "candidate": {**revised, "sha256": self.old["sha256"]}},
                           new={**revised, "sha256": self.old["sha256"]})
+
+    def test_key_listing_requires_valid_uid_and_bound_encryption_subkey(self):
+        regression = compat.rnp_regression
+        for case, row in regression.key_samples().items():
+            primary, subkey, uid = row["primary"], row["subkey"], row["uid"]
+            good = (f"pub   2048/RSA {primary[-16:]} 2025-01-01 [SC]\n      {primary}\n"
+                    f"uid           {uid}\n"
+                    f"sub   2048/RSA {subkey[-16:]} 2025-01-01 [E]\n      {subkey}\n")
+            regression.check_listing(good, row, case, broken=False)
+            for old, new in ((uid, uid + " [INVALID]"), ("[E]", "[INVALID]"),
+                             ("[SC]", "[ESCA]"), ("[E]", "[S]"), (uid, "wrong UID"),
+                             (primary, "0" * 24 + primary[-16:]), (subkey, "0" * 24 + subkey[-16:])):
+                with self.subTest(case=case, change=new):
+                    with self.assertRaises(ValueError):
+                        regression.check_listing(good.replace(old, new), row, case, broken=False)
+            bad = (good.replace("[E]", "[INVALID]") if case == "subkey_binding"
+                   else good.replace(uid, uid + " [INVALID]"))
+            regression.check_listing(bad, row, case, broken=True)
+            with self.assertRaises(ValueError):
+                regression.check_listing(good, row, case, broken=True)
 
     def test_pinned_patch_and_public_samples(self):
         rev = compat.rnp_revision

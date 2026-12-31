@@ -1,4 +1,4 @@
-"""Windows regression checks for the two cases fixed by rnpgp/rnp@82283888."""
+"""Windows regression checks for short RSA values fixed by rnpgp/rnp@82283888."""
 import base64
 import hashlib
 import json
@@ -9,8 +9,10 @@ import tempfile
 
 FIXTURES = Path(__file__).resolve().parents[1] / 'tests/fixtures/rnp/short-signatures.json'
 FIXTURE_SHA = 'f38e2ca5ee00d7dd07c67ec9db8c5026d0d4348f3b0a4c216c690a617c1db6e9'
-CHECKS = ['11 valid RSA signatures', '11 changed messages rejected',
-          'full and short RSA PKESK decrypt byte-for-byte', 'damaged message rejected']
+KEY_FIXTURES = FIXTURES.with_name('key-signatures.json')
+KEY_SHA = 'bb3aab77b57fc34539d9c5cbe8bbc4e7a575827ab5e91b2e4d4f0bcd419a9c4f'
+KEY_CASES = ('subkey_binding', 'uid_certification')
+REQUIRED = dict.fromkeys(('detached_signature', 'rsa_decryption', *KEY_CASES), 'passed')
 PW = 'disposable-regression-only'
 
 
@@ -56,8 +58,8 @@ def signatures(binary, root, broken=False):
     print(f'Signatures {binary.name}: 11 originals {"BAD (baseline)" if broken else "GOOD"}, 11 changed BAD', flush=True)
 
 
-def rsa_width(data):
-    """Read the MPI length field in the first v3 RSA PKESK packet."""
+def rsa_packet(data):
+    """Read the recipient key ID and MPI width in the first v3 RSA PKESK packet."""
     if data[0] == 0xc1:
         offset = 2 if data[1] < 192 else (3 if data[1] < 224 else 6)
     elif data[0] in (0x84, 0x85, 0x86):
@@ -66,15 +68,83 @@ def rsa_width(data):
         raise ValueError('Expected PKESK packet')
     if data[offset] != 3 or data[offset+9] not in (1,2):
         raise ValueError('Expected RSA v3 PKESK')
-    return (int.from_bytes(data[offset+10:offset+12], 'big') + 7) // 8
+    return data[offset+1:offset+9].hex(), (int.from_bytes(data[offset+10:offset+12], 'big') + 7) // 8
 
 
-def regression(generator, binary, root, reproduce=False):
+def key_samples():
+    # Pinned public certificates, each with just one short RSA signature.
+    raw = KEY_FIXTURES.read_bytes().replace(b'\r\n', b'\n')
+    if hashlib.sha256(raw).hexdigest() != KEY_SHA:
+        raise ValueError('Unexpected key signature fixtures')
+    rows = json.loads(raw)
+    if set(rows) != set(KEY_CASES):
+        raise ValueError('Missing key signature case')
+    return rows
+
+
+def check_listing(out, row, case, broken):
+    lines = [line.strip() for line in out.splitlines() if line.strip()]
+    pub, = [line for line in lines if line.startswith('pub ')]
+    sub, = [line for line in lines if line.startswith('sub ')]
+    uid, = [line for line in lines if line.startswith('uid ')]
+    for line, name in ((pub, 'primary'), (sub, 'subkey')):
+        fpr = row[name]
+        if fpr[-16:] not in line.lower().split() or lines[lines.index(line)+1].lower() != fpr:
+            raise ValueError(f'Wrong {name} in {case}: {out}')
+    if broken:
+        invalid = sub if case == 'subkey_binding' else uid
+        if '[INVALID]' not in invalid or out.count('[INVALID]') != 1 or row['uid'] not in uid:
+            raise ValueError(f'Expected original 0.18.1 to reject {case}: {out}')
+    elif ('[INVALID]' in out or '[SC]' not in pub.split() or '[E]' not in sub.split()
+          or uid.split(None, 1)[1] != row['uid']):
+        raise ValueError(f'Invalid key or UID in {case}: {out}')
+
+
+def key_signature(binary, home, case, row, *, broken, encrypt):
+    home.mkdir(parents=True)
+    (home/'pubring.gpg').write_bytes(base64.b64decode(row['public_key'], validate=True))
+    out = cli(binary, home, '--list-keys', keys=True)
+    check_listing(out, row, case, broken)
+    # Preview uses hybrid encryption. Never enable legacy encryption on a candidate.
+    if encrypt and case == 'subkey_binding':
+        msg = home/'plain.bin'
+        msg.write_bytes(b'OpenPGP recipient selection')
+        for n, recipient in enumerate((row['uid'], row['primary'][-16:])):
+            enc = home/f'recipient-{n}.pgp'
+            out = cli(binary, home, '--recipient', recipient, '--encrypt', '--output', enc,
+                      msg, reject=broken)
+            if broken:
+                if 'Failed to add recipient' not in out:
+                    raise ValueError(out)
+            elif rsa_packet(enc.read_bytes())[0] != row['subkey'][-16:]:
+                raise ValueError('Encryption did not select the bound subkey')
+    print(binary.name, case, 'expected INVALID (baseline)' if broken else 'valid',
+          'UID and primary ID checked' if encrypt and case == 'subkey_binding' else '', flush=True)
+
+
+def regression(generator, binary, root, *, package, reproduce=False):
     if os.environ.get('RUNNER_OS') != 'Windows' or os.environ.get('GITHUB_ACTIONS') != 'true':
         raise RuntimeError('Disposable Windows CI only')
+    if package not in ('rnp', 'rnp-pqc'):
+        raise ValueError('Unknown RSA regression channel')
+    passed = {}
+    for case, row in key_samples().items():
+        key_signature(generator, root/'original'/case, case, row, broken=True, encrypt=True)
+        key_signature(binary, root/'candidate'/case, case, row, broken=False, encrypt=package == 'rnp')
+        passed[case] = 'passed'
     if reproduce:
         signatures(generator, root/'original', broken=True)
     signatures(binary, root/'candidate')
+    passed['detached_signature'] = 'passed'
+    decryption(generator, binary, root, reproduce)
+    passed['rsa_decryption'] = 'passed'
+    if passed != REQUIRED:
+        raise ValueError('Incomplete RSA regressions')
+    print(package, 'RSA regressions:', passed, flush=True)
+    return passed
+
+
+def decryption(generator, binary, root, reproduce):
     home = root/'key home'
     home.mkdir()
     uid = 'RSA regression <ephemeral@example.invalid>'
@@ -87,7 +157,7 @@ def regression(generator, binary, root, reproduce=False):
         enc.unlink(missing_ok=True)
         cli(generator, home, '--recipient', uid, '--encrypt', '--output', enc, msg)
         data = enc.read_bytes()
-        width = rsa_width(data)
+        _, width = rsa_packet(data)
         if width not in (255,256) or width in cases:
             continue
         cases[width] = root/f'original-{width}.pgp'
@@ -112,7 +182,6 @@ def regression(generator, binary, root, reproduce=False):
     data = cases[255].read_bytes()
     damaged.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
     decrypt(binary, damaged, 'tested-damaged', reject=True)
-    return list(CHECKS)
 
 
 def reference(root):
@@ -140,7 +209,6 @@ if __name__ == '__main__':
         original = reference(root)
         for package in ('rnp', 'rnp-pqc'):
             identity, archive, _ = compat.published(package, root/'archives')
-            if identity['version'] == '0.18.1':
-                continue  # Known-broken reference is exercised against the preview.
+            print('Checking', package, identity['version'], flush=True)
             compat.unpack(archive, root/package)
-            regression(original, root/package, root/(package+' tests'), True)
+            regression(original, root/package, root/(package+' tests'), package=package, reproduce=True)
