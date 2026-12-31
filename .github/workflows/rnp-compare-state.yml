@@ -1,0 +1,31 @@
+name: Read-only RNP key lifecycle comparison
+on:
+  push:
+    branches: [test/rnp-lifecycle-diagnostic-20270101]
+permissions:
+  contents: read
+  attestations: read
+jobs:
+  compare:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - name: Check out exact diagnostic commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${#GITHUB_SHA}" in
+            64) format=sha256 ;;
+            40) format=sha1 ;;
+            *) exit 1 ;;
+          esac
+          git init --object-format="$format"
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Read public test certificates and compare lifecycle metadata
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/compare_key_states.py
