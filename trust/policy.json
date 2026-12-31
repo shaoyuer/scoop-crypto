@@ -4,7 +4,8 @@
     "primary_fingerprints": [
       "6DAA6E64A76D2840571B4902528897B826403ADA"
     ],
-    "key_source": "https://gnupg.org/signature_key.html"
+    "key_source": "https://gnupg.org/signature_key.html",
+    "key_url": "https://gnupg.org/signature_key.asc"
   },
   "rnp": {
     "key_file_sha256": "32143475aa8ebf7007f53c62bde1d3b64ad767375ba75630362ccce4b3f6b313",
@@ -18,7 +19,8 @@
       "signer_workflow": "riboseinc/provenance-release/.github/workflows/release.yml",
       "signer_digest": "f51a7eaf5fde52950d64ddbd531612e3f980ae20"
     },
-    "vcpkg_commit": "f42d0ebb81d16d419c0afc62ebab27867c0b2c61"
+    "vcpkg_commit": "f42d0ebb81d16d419c0afc62ebab27867c0b2c61",
+    "key_url": "https://www.rnpgp.org/openpgp_keys/23D663C894A197250E9E8A4F0530FAAB6619692940B83980EEED19112E4FF254-DD3A84BC33C9B26CC3AFF27A4F6DE2E5555289DC5140278558B54E1C4424B939.asc"
   },
   "openssh": {
     "signer_common_names": [

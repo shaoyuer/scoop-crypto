@@ -41,6 +41,13 @@ class TrackingTests(unittest.TestCase):
         publish.validate(name,m,e)
         m["hash"]="0"*64
         with self.assertRaises(AssertionError):publish.validate(name,m,e)
+    def test_pinned_key_file_change(self):
+        key=track.ROOT/"trust/gnupg.asc"
+        with patch.object(track,"get",return_value=key.read_bytes()):
+            track.check_published_key("gnupg",key)
+        with patch.object(track,"get",return_value=b"changed"):
+            with self.assertRaises(RuntimeError):track.check_published_key("gnupg",key)
+
     def test_same_version_change_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             p=pathlib.Path(temp)

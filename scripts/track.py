@@ -21,7 +21,7 @@ SSH_REPO = "PowerShell/Win32-OpenSSH"
 MAX_DOWNLOAD = 512 * 1024**2
 SHA256 = re.compile(r"[a-f0-9]{64}")
 VERSION = re.compile(r"\d+(?:\.\d+){1,3}(?:p\d+)?(?:-(?:rc|beta|alpha|preview)(?:[.\-]?\d+)?)?", re.I)
-HOSTS = {"www.gnupg.org", "gnupg.org", "api.github.com", "github.com",
+HOSTS = {"www.gnupg.org", "gnupg.org", "www.rnpgp.org", "api.github.com", "github.com",
          "release-assets.githubusercontent.com", "objects.githubusercontent.com",
          "github-releases.githubusercontent.com"}
 class CheckedRedirect(urllib.request.HTTPRedirectHandler):
@@ -64,6 +64,14 @@ def sha(path):
 def check_hash(actual, expected):
     if not SHA256.fullmatch(expected) or actual != expected:
         raise RuntimeError(f"SHA-256 mismatch: expected {expected}, got {actual}")
+
+def check_published_key(package, key_path):
+    """Reject changed upstream key files; never import the replacement automatically."""
+    p = POLICY[package]
+    check_hash(sha(key_path), p["key_file_sha256"])
+    latest = get(p["key_url"]).replace(b"\r\n", b"\n")
+    if latest != pathlib.Path(key_path).read_bytes().replace(b"\r\n", b"\n"):
+        raise RuntimeError(f"{package}: published release key changed; independently review trust policy")
 
 def json_write(path, data):
     path = pathlib.Path(path)
@@ -184,6 +192,7 @@ def gpg_manifest(v,url,digest):
             "notes":"Before migrating an existing install, back up keys and check gpgconf --list-dirs homedir. This manifest does not copy keys from AppData."}
 
 def track_gpg(out):
+    check_published_key("gnupg", ROOT/"trust/gnupg.asc")
     v,name=find_gpg(get(GPG_BASE).decode("utf-8"))
     binary=out/name;sig=out/(name+".sig")
     digest=get(GPG_BASE+name,binary);sig_hash=get(GPG_BASE+name+".sig",sig)
@@ -239,6 +248,7 @@ def track_ssh(out,channel):
     candidate(out,name,m,e)
 
 def verified_rnp(out,channel):
+    check_published_key("rnp", ROOT/"trust/rnp-current.asc")
     r=select_rnp(releases(RNP_REPO),channel); tag=r["tag_name"]; v=tag[1:]
     p=POLICY["rnp"]; vp=p["verifier"]
     if "refs/tags/"+tag==vp["source_ref"]: raise RuntimeError("Refusing to verify the verifier's own release")

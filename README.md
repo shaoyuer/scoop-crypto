@@ -9,6 +9,8 @@ scoop bucket add crypto https://github.com/shaoyuer/scoop-crypto
 scoop install crypto/gpg
 ```
 
+This repository uses Git SHA-256 object format: use a Git build that supports cloning SHA-256 repositories. Actions initialize the corresponding object format and verify the exact workflow commit.
+
 Other packages become available only after the corresponding Actions workflow succeeds; see [Actions](../../actions) and [bucket/](bucket/).
 
 | Package | Channel | Source and verification |
@@ -28,7 +30,7 @@ Before migrating an existing installation, inspect `scoop list`, back up the act
 - `track.yml` polls GnuPG and Win32-OpenSSH every six hours.
 - `rnp.yml` polls stable and RC RNP every twelve hours and builds only newly verified sources on a Windows 2022 x64 runner. It uses the Botan backend, pinned vcpkg revision, and explicit PQC configuration for the RC and stable releases >= 0.19.
 - Every newly verified manifest is published automatically on `main` after the read-only verification job. RNP ZIP files and provenance are attached to versioned GitHub Releases. The publishing job checks the GitHub attestation and re-downloads the published ZIP to validate its SHA-256.
-- Workflows are also manually dispatchable. Actions pin full commit SHAs. Verification/build jobs have read-only repository permissions and do not persist checkout credentials. Publication is separate and does not run upstream binaries.
+- Workflows are also manually dispatchable. Third-party Actions pin full commit SHAs. Verification/build jobs have read-only repository permissions and do not persist checkout credentials. Publication is separate and does not run upstream binaries.
 - No Scoop `autoupdate` or `checkver` hooks can bypass the validation workflow.
 - Missing signatures, unknown signing keys, changed same-version assets/evidence, rollbacks, unsupported release formats, dependency build failures and invalid signatures fail closed. No existing version is silently overwritten.
 
@@ -36,7 +38,7 @@ Initial seed: `gpg` 2.5.25 was verified locally using the official detached sign
 
 ## Trust policy
 
-See [trust/policy.json](trust/policy.json). Trust roots were obtained from [GnuPG's release keys](https://gnupg.org/signature_key.html) and [RNP's public release keys](https://www.rnpgp.org/openpgp-keys/), and their fingerprints are pinned. The RNP verifier is a previously published fixed static library, not the candidate under test. Its digest, upstream source revision, reusable signer workflow and GitHub-hosted runner requirement are pinned. The verified classical and PQ signatures must chain to the approved RNP primary fingerprint and use the appropriate algorithm. Any key rotation needs a reviewed policy update; key file changes must be reviewed independently. Revocation/expiry must be re-evaluated when maintaining frozen trust roots.
+See [trust/policy.json](trust/policy.json). Trust roots were obtained from [GnuPG's release keys](https://gnupg.org/signature_key.html) and [RNP's public release keys](https://www.rnpgp.org/openpgp-keys/), and their fingerprints are pinned. The RNP verifier is a previously published fixed static library, not the candidate under test. Its digest, upstream source revision, reusable signer workflow and GitHub-hosted runner requirement are pinned. The verified classical and PQ signatures must chain to the approved RNP primary fingerprint and use the appropriate algorithm. The workflows compare the current upstream-published key files with the reviewed copies (normalizing line endings only). Any difference or missing file stops the update; the replacement is never trusted automatically. Any key rotation needs a reviewed policy update. Revocation/expiry still must be re-evaluated when maintaining frozen trust roots: an upstream URL may not reflect all revocations.
 
 OpenSSH authenticates all PE executables and libraries using Windows Authenticode's trust provider and specific Microsoft signer identities. The release ZIP's GitHub API SHA-256 covers the remaining files; these files do not independently have an Authenticode guarantee. No service installation script is executed. GitHub's API digest is a consistency check, not a publisher signature.
 
