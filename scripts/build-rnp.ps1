@@ -79,8 +79,8 @@ $rnp = Join-Path $pkg rnp.exe
 $keys = Join-Path $pkg rnpkeys.exe
 Invoke-Checked $rnp @('--version')
 Invoke-Checked $keys @('--version')
-$home = Join-Path $root test-home
-New-Item -ItemType Directory -Path $home | Out-Null
+$testHome = Join-Path $root test-home
+New-Item -ItemType Directory -Path $testHome | Out-Null
 $plain = Join-Path $root message.txt
 $cipher = Join-Path $root message.pgp
 $decrypted = Join-Path $root decrypted.txt
@@ -88,16 +88,16 @@ $sig = Join-Path $root message.txt.sig
 $pw = 'disposable-ci-password'
 $uid = 'CI test <ci@example.invalid>'
 Set-Content -LiteralPath $plain -Value 'Scoop crypto round trip' -Encoding utf8
-$keyargs = @('--homedir',$home,'--notty','--password',$pw,'--userid',$uid)
+$keyargs = @('--homedir',$testHome,'--notty','--password',$pw,'--userid',$uid)
 if ($pqc -eq 'ON') {
     Invoke-Checked $keys ($keyargs+@('--alg','ML-DSA-65+ED25519','--sub-alg','ML-KEM-768+X25519','--generate-key'))
 } else {
     Invoke-Checked $keys ($keyargs+@('--numbits','2048','--generate-key'))
 }
-Invoke-Checked $rnp @('--homedir',$home,'--notty','--password',$pw,'--userid',$uid,'--sign','--detach','--output',$sig,$plain)
-Invoke-Checked $rnp @('--homedir',$home,'--notty','--verify',$sig)
-Invoke-Checked $rnp @('--homedir',$home,'--notty','--recipient',$uid,'--encrypt','--output',$cipher,$plain)
-Invoke-Checked $rnp @('--homedir',$home,'--notty','--password',$pw,'--decrypt','--output',$decrypted,$cipher)
+Invoke-Checked $rnp @('--homedir',$testHome,'--notty','--password',$pw,'--userid',$uid,'--sign','--detach','--output',$sig,$plain)
+Invoke-Checked $rnp @('--homedir',$testHome,'--notty','--verify',$sig)
+Invoke-Checked $rnp @('--homedir',$testHome,'--notty','--recipient',$uid,'--encrypt','--output',$cipher,$plain)
+Invoke-Checked $rnp @('--homedir',$testHome,'--notty','--password',$pw,'--decrypt','--output',$decrypted,$cipher)
 if ((Get-FileHash $plain).Hash -cne (Get-FileHash $decrypted).Hash) { throw 'Round-trip mismatch' }
 # Keep test keys and all development files out of the redistributed ZIP.
 $zipName = "$($meta.package)-$($meta.version)-windows-x64.zip"

@@ -24,3 +24,6 @@ jobs:
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - run: python3 -m unittest discover -s tests -v
+      - name: Check PowerShell build script
+        shell: pwsh
+        run: ./tests/test_build_rnp.ps1
