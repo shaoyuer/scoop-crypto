@@ -1,8 +1,8 @@
 {
   "package": "rnp-np",
-  "version": "0.18.1",
-  "url": "https://github.com/shaoyuer/scoop-crypto/releases/download/rnp-0.18.1/rnp-0.18.1-windows-x64.zip",
-  "sha256": "a87e8ef19007a58f07b88494dff96c4edf8b08e005b1de19ac7f289528564a95",
+  "version": "0.18.1-1",
+  "url": "https://github.com/shaoyuer/scoop-crypto/releases/download/rnp-0.18.1-1/rnp-0.18.1-1-windows-x64.zip",
+  "sha256": "f9517007163abb297d65a4332d42b592ba688aefc6460e4f652d160ff9382ae0",
   "upstream": {
     "package": "rnp",
     "version": "0.18.1",
@@ -43,7 +43,8 @@
     },
     "vcpkg_commit": "f42d0ebb81d16d419c0afc62ebab27867c0b2c61"
   },
-  "zip_name": "rnp-0.18.1-windows-x64.zip",
+  "package_version": "0.18.1-1",
+  "zip_name": "rnp-0.18.1-1-windows-x64.zip",
   "vcpkg_commit": "f42d0ebb81d16d419c0afc62ebab27867c0b2c61",
   "backend": "botan",
   "pqc_enabled": false,
@@ -54,6 +55,45 @@
     "detached sign/verify",
     "public-key encrypt/decrypt"
   ],
-  "build_workflow_commit": "222f3faf7e88905f258e8d08ef10d0db8247ef9978b4ebcf99a43f4d02fc8914",
-  "build_run": "52925360573"
+  "backport": {
+    "commit": "822838886c6005d5bd1ac8be9ec5679cfa3e5cd0",
+    "sha256": "e2c6c1e251125b41ad4faa7a567ff04d1f4db52191ed4dea69f28d9c4ebf8564",
+    "file": "patches/rnp-0.18.1-82283888.patch",
+    "source_sha256": "423c8e32e1e591462f759adf8441b1c44bca96d9f5daff13b82e81a79f18ecfd"
+  },
+  "build_workflow_commit": "7026ba93a6a27b172eb7f6372515f6cce7deee2f9691dfab4f34e86810e00d30",
+  "build_run": "52953213585",
+  "compatibility": {
+    "schema": 2,
+    "mode": "strict",
+    "workflow_run": "52953213585",
+    "workflow_commit": "7026ba93a6a27b172eb7f6372515f6cce7deee2f9691dfab4f34e86810e00d30",
+    "previous": {
+      "package": "rnp",
+      "version": "0.18.1",
+      "sha256": "a87e8ef19007a58f07b88494dff96c4edf8b08e005b1de19ac7f289528564a95"
+    },
+    "candidate": {
+      "package": "rnp",
+      "version": "0.18.1-1",
+      "sha256": "f9517007163abb297d65a4332d42b592ba688aefc6460e4f652d160ff9382ae0"
+    },
+    "profiles": {
+      "rsa": [
+        "old-key-and-artifacts-created",
+        "candidate-reads-old-key-and-verifies-decrypts-old-artifacts",
+        "candidate-signs-encrypts-with-old-key",
+        "candidate-writes-keyring-with-additional-key",
+        "old-reads-candidate-written-keyring-and-verifies-decrypts-candidate-artifacts",
+        "old-signs-encrypts-with-original-and-additional-keys",
+        "candidate-verifies-decrypts-after-downgrade"
+      ]
+    },
+    "rsa_regression": [
+      "11 valid RSA signatures",
+      "11 changed messages rejected",
+      "full and short RSA PKESK decrypt byte-for-byte",
+      "damaged message rejected"
+    ]
+  }
 }

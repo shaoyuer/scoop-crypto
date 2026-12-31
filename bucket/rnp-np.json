@@ -1,12 +1,12 @@
 {
-  "version": "0.18.1",
+  "version": "0.18.1-1",
   "description": "RNP OpenPGP CLI (Windows x64, stable, Windows local profile)",
   "homepage": "https://www.rnpgp.org/",
   "license": "BSD-2-Clause",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/shaoyuer/scoop-crypto/releases/download/rnp-0.18.1/rnp-0.18.1-windows-x64.zip",
-      "hash": "a87e8ef19007a58f07b88494dff96c4edf8b08e005b1de19ac7f289528564a95"
+      "url": "https://github.com/shaoyuer/scoop-crypto/releases/download/rnp-0.18.1-1/rnp-0.18.1-1-windows-x64.zip",
+      "hash": "f9517007163abb297d65a4332d42b592ba688aefc6460e4f652d160ff9382ae0"
     }
   },
   "pre_install": [
