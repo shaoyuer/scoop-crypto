@@ -15,7 +15,7 @@ import rnp_revision
 import rnp_regression
 import track
 
-SCHEMA = 4
+SCHEMA = 5
 CHECKS = (
     "old-key-and-artifacts-created",
     "candidate-reads-old-key-and-verifies-decrypts-old-artifacts",

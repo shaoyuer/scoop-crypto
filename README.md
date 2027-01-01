@@ -92,9 +92,9 @@ Before releasing any new RNP ZIP, the read-only Windows compatibility job downlo
 - The candidate generates another key with the same tested algorithm in that same home, exercising keyring writes, not an export/import migration. The predecessor is then run against the candidate-written home; it must read both keys, verify/decrypt artifacts made by the candidate, and sign/encrypt using both keys. The candidate must verify and decrypt the post-downgrade artifacts.
 - Stable tests the RSA key profile used by 0.18.1 (and hybrid once the preceding stable build supports PQC); preview tests ML-DSA-65+Ed25519 signing and ML-KEM-768+X25519 encryption. This is representative coverage, not a proof of all OpenPGP packet formats, historical keys, algorithms or configurations. A newer-only algorithm cannot be assumed usable on an old version.
 
-#### Nine required RSA regressions
+#### Twelve required RSA regressions
 
-Both the [Windows release gate](.github/workflows/rnp.yml) and [weekly lifecycle checks](.github/workflows/rnp-lifecycle.yml) run the [same suite](scripts/rnp_regression.py) for stable and preview. Each candidate must pass **all nine**. The publisher requires a strict schema 4 report with a separate passing result for every row below. A missing, skipped or failed check, an older report or a diagnostic run cannot authorize publication.
+Both the [Windows release gate](.github/workflows/rnp.yml) and [weekly lifecycle checks](.github/workflows/rnp-lifecycle.yml) run the [same suite](scripts/rnp_regression.py) for stable and preview. Each candidate must pass **all twelve**. The publisher requires a strict schema 5 report with a separate passing result for every row below. A missing, skipped or failed check, an older report or a diagnostic run cannot authorize publication.
 
 | Case | Required result |
 | --- | --- |
@@ -107,12 +107,17 @@ Both the [Windows release gate](.github/workflows/rnp.yml) and [weekly lifecycle
 | UID revocation (`0x30`) | Mark only the secondary UID `[REVOKED]`. Keep the first UID and both keys valid. |
 | Primary key renewal (`0x13`) | Move the primary expiration from 2029-01-01 to 2031-01-01. Preserve the UID, key usage flags and subkey expiration. |
 | Subkey renewal (`0x18`) | Move the subkey expiration from 2029-01-01 to 2031-01-01. Preserve the encryption flag and primary expiration. |
+| Signing subkey cross-certification (`0x19`) | Accept an embedded back signature in either the hashed or unhashed area of a full-width `0x18` binding. Require a valid `[S]` subkey and verify its document signature. |
+| Third-party UID certification (`0x10`, `0x13`) | Verify Beta's certification of Alpha's UID in addition to both self-signatures. A missing, invalid or unverified certification fails the check even if import succeeded. |
+| Multiple signatures | Verify both RSA signers on attached and detached messages. Check each signer's result and the overall exit code. Reject both signatures after changing the payload. |
 
 The two [public-only certificates](tests/fixtures/rnp/key-signatures.json) were generated with disposable RSA-2048 keys using PGPy and checked with GnuPG. Each has one short signature. Tests check the pinned fixture digest, both full fingerprints, the UID, key usage flags and absence of `[INVALID]` in isolated keyrings. The original hash-checked, attested 0.18.1 CLI must reproduce the corresponding invalid subkey or UID and the subkey case must reproduce the recipient error. Preview verifies both certificates without enabling legacy RSA encryption. The original CLI also generates disposable ciphertext for the decryption test. Private test keys stay out of the repository and uploaded artifacts.
 
 The [five lifecycle checks](scripts/rnp_key_state.py) use a [hash-pinned set of public certificates](tests/fixtures/rnp/key-lifecycle.json) verified with GnuPG. The 14 updates cover both 256-byte controls and 255-byte RSA signatures. Each renewal is tested with both signatures present and with only the latest one. Only these fixture checks set the RNP clock to 2027-01-01 UTC so the test dates remain meaningful.
 
 For every update the tested CLI must read the standalone certificate, import it into an existing keyring and show the correct state in a new process. The original 0.18.1 control must recognize full-length updates and reproduce stale metadata on short ones. The tested CLI must then reopen the original build's updated keyring and recognize the change without a second import. Each comparison checks both full fingerprints, all UIDs, usage flags, expiration dates and revocation status.
+
+The [three signature interoperability checks](scripts/rnp_interop.py) replay [GnuPG-verified public samples](tests/fixtures/rnp/signature-interop.json) from the [Windows comparison](https://github.com/shaoyuer/scoop-crypto/actions/runs/53054103089/job/164283206329). The first two check both direct loading and import into an existing keyring. The two-signer test covers ten combinations across both formats, including reversed signer order, full-width signatures, mixed widths and two short signatures. These are RSA tests in both channels. They do not establish mixed-algorithm support or Web of Trust decisions.
 
 Before publishing, a separate Scoop check upgrades the three affected layouts from the installed predecessor using the candidate ZIP in Scoop's cache and checks all six key homes.
 

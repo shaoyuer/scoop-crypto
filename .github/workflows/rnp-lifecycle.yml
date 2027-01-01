@@ -7,6 +7,7 @@ on:
       - 'scripts/rnp_compat.py'
       - 'scripts/rnp_regression.py'
       - 'scripts/rnp_key_state.py'
+      - 'scripts/rnp_interop.py'
       - 'scripts/rnp_revision.py'
       - 'tests/fixtures/rnp/**'
       - 'patches/rnp-*.patch'
@@ -21,6 +22,7 @@ on:
       - 'scripts/rnp_compat.py'
       - 'scripts/rnp_regression.py'
       - 'scripts/rnp_key_state.py'
+      - 'scripts/rnp_interop.py'
       - 'scripts/rnp_revision.py'
       - 'tests/fixtures/rnp/**'
       - 'patches/rnp-*.patch'
@@ -85,7 +87,7 @@ jobs:
       - name: Validate compatibility evidence contract
         shell: pwsh
         run: python -m unittest discover -s tests -p test_rnp_compat.py -v
-      - name: Run all nine RSA regressions on both released archives
+      - name: Run all twelve RSA regressions on both released archives
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

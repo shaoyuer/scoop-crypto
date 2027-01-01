@@ -5,6 +5,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "scripts"))
 import rnp_compat as compat
+import rnp_interop as interop
 import rnp_key_state as state
 
 
@@ -20,7 +21,9 @@ class CompatibilityEvidenceTests(unittest.TestCase):
             "rsa_regression": dict.fromkeys(("detached_signature", "rsa_decryption",
                                              "subkey_binding", "uid_certification",
                                              "primary_revocation", "subkey_revocation", "uid_revocation",
-                                             "primary_renewal", "subkey_renewal"), "passed"),
+                                             "primary_renewal", "subkey_renewal",
+                                             "signing_subkey_cross_certification",
+                                             "third_party_certification", "multiple_signatures"), "passed"),
         }
 
     def validate(self, report=None, old=None, new=None):
@@ -31,7 +34,7 @@ class CompatibilityEvidenceTests(unittest.TestCase):
     def test_complete_strict_report_accepted(self):
         self.assertEqual(self.validate(), self.report)
 
-    def test_all_nine_regressions_required_on_both_channels(self):
+    def test_all_twelve_regressions_required_on_both_channels(self):
         for package, profile in (("rnp", "rsa"), ("rnp-pqc", "hybrid")):
             old = {**self.old, "package": package, "pqc_enabled": package == "rnp-pqc"}
             new = {**self.new, "package": package}
@@ -50,7 +53,7 @@ class CompatibilityEvidenceTests(unittest.TestCase):
                             self.validate(bad, old, new)
 
     def test_fail_closed_on_bad_report(self):
-        for key, value in (("schema", 3), ("schema", 2), ("rsa_regression", []), ("mode", "diagnostic"), ("workflow_run", "124"),
+        for key, value in (("schema", 4), ("schema", 3), ("schema", 2), ("rsa_regression", []), ("mode", "diagnostic"), ("workflow_run", "124"),
                            ("workflow_commit", "d" * 64), ("profiles", {}),
                            ("candidate", {**self.new, "sha256": "f" * 64}),
                            ("previous", {**self.report["previous"], "version": "0.18.0"})):
@@ -124,6 +127,39 @@ class CompatibilityEvidenceTests(unittest.TestCase):
                         state.check_listing(bad, case, True, "stale or wrong object")
                 with self.assertRaises(ValueError):
                     state.check_listing(after, case, False, "negative control")
+
+    def test_two_independent_signature_verdicts_required(self):
+        rows = interop.samples()
+        self.assertEqual(len(rows), 26)
+        for pair in interop.PAIRS:
+            first, second = pair.split("-")
+            packet = rows[first] + rows[second]
+            self.assertEqual(rows["detached-" + pair], packet)
+            self.assertTrue(rows["attached-" + pair].endswith(packet))
+        a, b = interop.ALPHA, interop.BETA
+        good = f"Good signature made today\nusing RSA key {a[-16:]}\n{a}\n"
+        bad = f"BAD signature made today\nusing RSA key {b[-16:]}\n{b}\n"
+        want = [(a, True), (b, False)]
+        interop.check_verdicts(good + bad, want, "mixed")
+        interop.check_verdicts(bad + good, want, "reversed")
+        for wrong in (good, bad, good + good, good + bad + bad,
+                      good + bad.replace("BAD", "Good"), good + bad.replace(b, "0" * 40)):
+            with self.assertRaises(ValueError):
+                interop.check_verdicts(wrong, want, "wrong signer or status")
+
+    def test_third_party_certification_must_be_on_the_expected_uid(self):
+        a, b = interop.ALPHA, interop.BETA
+        alpha = "Interop Alpha <alpha@example.invalid>"
+        beta = "Interop Beta <beta@example.invalid>"
+        cert = f"sig {b[-16:]} 2025-01-05 {beta}"
+        good = (f"pub 2048/RSA {a[-16:]} 2025-01-01 [SC]\n{a}\nuid {alpha}\n"
+                f"sig {a[-16:]} 2025-01-02 {alpha}\n{cert}\n"
+                f"pub 2048/RSA {b[-16:]} 2025-01-01 [SC]\n{b}\nuid {beta}\n"
+                f"sig {b[-16:]} 2025-01-02 {beta}")
+        interop.check_listing(good, False, False, "valid")
+        for wrong in ("", cert + " [unverified]", cert + " [invalid]", cert.replace(beta, alpha)):
+            with self.assertRaises(ValueError):
+                interop.check_listing(good.replace(cert, wrong), False, False, "wrong certification")
 
     def test_pinned_patch_and_public_samples(self):
         rev = compat.rnp_revision
