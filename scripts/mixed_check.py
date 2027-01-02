@@ -120,7 +120,7 @@ def sq_verify(certs):
     return verify
 
 def sq_read():
-    record('SQ_VERSION',[sq[0],'--version'])
+    record('SQ_VERSION',[sq[0],'version'])
     for op in [['key','generate'],['sign'],['verify']]:
         _,out=run(sq+op+['--help'])
         print('HELP',op,' '.join(l.strip() for l in out.splitlines() if re.search('mldsa|--signatures|--signature-file|--message|--binary|--signer-file|--signer-email|--output|--profile|--cipher-suite',l,re.I)))
@@ -161,7 +161,7 @@ def short_rsa():
     for tool,label in [(preview,'PREVIEW'),(stable,'STABLE')]:
         verify,keys=rnp_base(tool,root/('rsa'+label))
         run(keys+['--import',cert],check=True)
-        record('SHORT '+label,verify+['--verify',signed])
+        record('SHORT '+label,verify+['--verify','--source',plain,signed])
     record('SHORT sq',sq+['verify','--signer-file',cert,'--signatures','2','--signature-file',signed,plain])
 
 def check_gpg():
@@ -186,6 +186,85 @@ def check_ssh():
     for payload in [msg,alt]:
         record('SSH_VERIFY '+payload.name,[exe,'-Y','verify','-f',allowed,'-I','ci@example.invalid','-n','file','-s',root/'ssh.bin.sig'],payload.read_bytes())
 
+def trailers(data):
+    # Uncompressed test documents end in two ordinary binary signatures.
+    # Read their packet lengths, leaving each complete signed packet intact.
+    start=data.index(b'Mixed signature ')+len(msg.read_bytes())
+    chunks={}
+    pos=start
+    while pos<len(data):
+        i=pos
+        tag=data[i]
+        i+=1
+        if tag==0xc2:
+            n=data[i]
+            i+=1
+            if 192<=n<224:
+                n=((n-192)<<8)+192+data[i]
+                i+=1
+            elif n==255:
+                n=int.from_bytes(data[i:i+4],'big')
+                i+=4
+            elif n>=224:raise ValueError('Unexpected partial signature')
+        elif tag in (0x88,0x89,0x8a):
+            size=1<<(tag&3)
+            n=int.from_bytes(data[i:i+size],'big')
+            i+=size
+        else:raise ValueError(f'Unexpected trailer {tag}')
+        algo=data[i+2]
+        assert algo in (1,30)
+        chunks['R' if algo==1 else 'P']=data[pos:i+n]
+        pos=i+n
+    assert pos==len(data) and set(chunks)=={'R','P'}
+    return data[:start],chunks
+
+def inline_comparison():
+    certs=['--signer-file',pub['R'],'--signer-file',pub['P']]
+    for order,native in attached.items():
+        other=root/(order+'-alternate.pgp')
+        run(pr+['--password',pw,'--userid',uids[order[0]],'--userid',uids[order[1]],'--sign','-z','0','--output',other,alt],check=True)
+        head,good=trailers(native.read_bytes())
+        _,different=trailers(other.read_bytes())
+        assert list(good)==list(different)
+        assert head+b''.join(good.values())==native.read_bytes()
+        for tag in 'RP':
+            # Negative test: one genuine signature belongs to the other test document.
+            test=material('inline-control.pgp',head+b''.join(different[t] if t==tag else good[t] for t in good))
+            record('INLINE_RNP '+order+' mismatch='+tag,pr+['--verify',test],limit=900)
+            for count in ([],['--signatures','2']):
+                record('INLINE_SQ '+order+' mismatch='+tag+' need='+('2' if count else 'default'),sq+['verify',*certs,*count,'--message',test])
+
+def ssh_hybrid():
+    exe=root/'openssh/OpenSSH-Win64/ssh-keygen.exe'
+    key=root/'ssh-postquantum'
+    for alg in ['mldsa44-ed25519','ssh-mldsa44-ed25519@openssh.com']:
+        if record('SSH_HYBRID_KEYGEN '+alg,[exe,'-q','-t',alg,'-N','','-f',key])[0]==0:break
+    else:return
+    allowed=material('allowed-pq',b'ci@example.invalid '+(root/'ssh-postquantum.pub').read_bytes())
+    test=material('ssh-pq.bin',msg.read_bytes())
+    run([exe,'-Y','sign','-f',key,'-n','file',test],check=True)
+    for payload in [msg,alt]:
+        record('SSH_HYBRID '+payload.name,[exe,'-Y','verify','-f',allowed,'-I','ci@example.invalid','-n','file','-s',root/'ssh-pq.bin.sig'],payload.read_bytes())
+
+def classic_matrix():
+    # Compare the same detached-message policy with two algorithms understood by stable.
+    email='classic-ed@example.invalid'
+    run(sq+['key','generate','--own-key','--email',email,'--cipher-suite','cv25519','--profile','rfc4880','--without-password'],check=True)
+    cert=root/'ed.asc'
+    run(sq+['cert','export','--cert-email',email,'--output',cert],check=True)
+    classic={('R',i):sig['R',i] for i in (0,1)}
+    for i,path in enumerate([msg,alt]):
+        dest=root/('ed'+str(i)+'.sig')
+        run(sq+['sign','--signer-email',email,'--binary','--signature-file',dest,path],check=True)
+        classic['P',i]=dest.read_bytes()
+    for tool,label in [(stable,'STABLE_ED'),(preview,'PREVIEW_ED')]:
+        verify,keys=rnp_base(tool,root/label)
+        for key in [pub['R'],cert]:run(keys+['--import',key],check=True)
+        matrix(label,classic,rnp_verify(verify))
+    gpg=[root/'gpg/bin/gpg.exe','--homedir',root/'gnupg','--no-options','--batch','--no-auto-key-retrieve','--no-autostart','--status-fd','1']
+    record('GPG_ED_IMPORT',gpg+['--import',cert])
+    matrix('GPG_ED',classic,lambda label,path:record(label,gpg+['--verify',path,msg],limit=1250))
+
 if __name__=='__main__':
     if os.environ.get('RUNNER_OS')!='Windows' or os.environ.get('GITHUB_ACTIONS')!='true':raise RuntimeError('Windows CI only')
     with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as tmp:
@@ -198,7 +277,7 @@ if __name__=='__main__':
         alt=material('bravo.dat',b'Mixed signature B\r\n')
         pub={};sig={};attached={}
         failures=[]
-        for step in [create_rnp,rnp_compat,sq_read,sq_create,short_rsa,check_gpg,check_ssh]:
+        for step in [create_rnp,rnp_compat,sq_read,sq_create,short_rsa,check_gpg,check_ssh,ssh_hybrid,classic_matrix,inline_comparison]:
             print('START',step.__name__,flush=True)
             try:step()
             except Exception:
